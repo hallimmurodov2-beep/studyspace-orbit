@@ -266,32 +266,55 @@ const PRIORITY = ['', 'Low', 'Medium', 'High'];
 function newTask(props = {}) {
   return { id: uid(), title: '', subjectId: '', projectId: '', examId: '', due: '', planned: '', priority: 0, est: 0, status: 'todo', notes: '', steps: [], repeat: 'none', createdAt: Date.now(), doneAt: 0, ...props };
 }
-function nextRepeatDate(date, repeat) {
-  const base = date && date >= todayStr() ? date : todayStr();
+function nextRepeatDate(date, repeat, monthDay, today = todayStr()) {
+  const anchor = isYmd(date) ? date : today;
+  const base = anchor > today ? anchor : today;
   if (repeat === 'daily') return addDays(base, 1);
   if (repeat === 'weekdays') { let d = addDays(base, 1); while (dow(d) > 5) d = addDays(d, 1); return d; }
-  if (repeat === 'weekly') return addDays(date || todayStr(), 7) > todayStr() ? addDays(date || todayStr(), 7) : addDays(todayStr(), 7);
-  if (repeat === 'biweekly') return addDays(date || todayStr(), 14);
-  if (repeat === 'monthly') { const d = pd(date || todayStr()); d.setMonth(d.getMonth() + 1); return ymd(d); }
+  if (repeat === 'weekly' || repeat === 'biweekly') {
+    const interval = repeat === 'weekly' ? 7 : 14;
+    const periods = Math.floor(diffDays(base, anchor) / interval) + 1;
+    return addDays(anchor, periods * interval);
+  }
+  if (repeat === 'monthly') {
+    const day = Number.isInteger(monthDay) && monthDay >= 1 && monthDay <= 31 ? monthDay : pd(anchor).getDate();
+    const month = pd(base);
+    const inMonth = offset => {
+      const last = new Date(month.getFullYear(), month.getMonth() + offset + 1, 0, 12);
+      last.setDate(Math.min(day, last.getDate()));
+      return ymd(last);
+    };
+    const candidate = inMonth(0);
+    return candidate > base ? candidate : inMonth(1);
+  }
   return '';
+}
+
+function setTaskField(task, field, value) {
+  if ((field === 'due' || field === 'repeat') && task[field] !== value) delete task.repeatMonthDay;
+  task[field] = value;
 }
 /* toggles done; repeating tasks spawn their next occurrence */
 function toggleTask(id, done) {
+  let nextDue;
   commit(s => {
     const task = byId(s.tasks, id); if (!task) return;
     const toDone = done ?? task.status !== 'done';
     if (toDone) {
       task.status = 'done'; task.doneAt = Date.now();
-      if (task.repeat && task.repeat !== 'none') {
+      nextDue = nextRepeatDate(task.due, task.repeat, task.repeatMonthDay);
+      if (nextDue) {
         s.tasks.push(newTask({
           title: task.title, subjectId: task.subjectId, projectId: task.projectId, priority: task.priority, est: task.est,
-          notes: task.notes, repeat: task.repeat, due: nextRepeatDate(task.due, task.repeat),
+          notes: task.notes, repeat: task.repeat, due: nextDue,
+          ...(task.repeat === 'monthly' ? { repeatMonthDay: task.repeatMonthDay || pd(isYmd(task.due) ? task.due : todayStr()).getDate() } : {}),
           steps: task.steps.map(st => ({ id: uid(), title: st.title, done: false })),
         }));
         task.repeat = 'none';
       }
     } else { task.status = 'todo'; task.doneAt = 0; }
   });
+  return nextDue;
 }
 /* urgency score used by "Up next" and the auto-planner */
 function taskScore(task) {

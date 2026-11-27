@@ -195,7 +195,7 @@ const Timer = {
       foot: html`<button class="btn primary">${t('Save')}</button>`,
       onSubmit: d => {
         if (d.rating) commit(s => { const x = byId(s.sessions, sessionId); if (x) x.rating = +d.rating; }, { noUndo: true });
-        if (d.done && task) { toggleTask(task.id, true); Sound.tick(); }
+        if (d.done && task) { const current = byId(state.tasks, task.id); if (current) completeTask(current); }
       },
     });
   },

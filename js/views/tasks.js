@@ -176,8 +176,12 @@ VIEWS.tasks = {
 };
 
 /* ── task detail drawer (available from every view) ── */
+function nextDueLabel(date) {
+  return t('Next due {date}', { date: fmtDate(date, { weekday: 'long', day: 'numeric', month: 'short' }) });
+}
 function taskDrawer(task) {
   const logged = taskLogged(task.id);
+  const nextDue = isOpen(task) && nextRepeatDate(task.due, task.repeat, task.repeatMonthDay);
   const today = todayStr();
   const seg = (field, opts, cur) => html`<div class="seg">${opts.map(([v, l, c]) => html`<button type="button" class="${String(cur) === String(v) ? 'on' : ''}" data-act="task-set" data-f="${field}" data-v="${v}" ${c ? raw(`style="--pc:${c}"`) : ''}>${c ? html`<i class="dot" style="--c:${c}"></i>` : ''}${t(l)}</button>`)}</div>`;
   return html`<div class="drawer-scrim" data-act="close-task"></div>
@@ -203,7 +207,8 @@ function taskDrawer(task) {
       <div class="field"><span>${t('Priority')}</span>${seg('priority', [[0, 'None'], [1, 'Low', '#3d8bff'], [2, 'Medium', '#f2a52f'], [3, 'High', '#ff5d5d']], task.priority)}</div>
       <div class="form-grid">
         <label class="field"><span>${t('Estimate (min)')}</span><input type="number" min="0" max="600" step="5" class="input" value="${task.est || ''}" placeholder="—" data-change="task-field" data-f="est"></label>
-        <label class="field"><span>${t('Repeat')}</span><select class="select" data-change="task-field" data-f="repeat">${options(Object.entries(REPEAT_LABEL).map(([k, l]) => [k, t(l)]), task.repeat || 'none')}</select></label>
+        <label class="field"><span>${t('Repeat')}</span><select class="select" data-change="task-field" data-f="repeat">${options(Object.entries(REPEAT_LABEL).map(([k, l]) => [k, t(l)]), task.repeat || 'none')}</select>
+          ${nextDue ? html`<small class="muted" data-next-due>${nextDueLabel(nextDue)}</small>` : ''}</label>
       </div>
       ${task.est || logged ? html`<div><div class="spread small muted"><span>${t('Focus logged')}</span><span class="num">${fmtDur(logged)}${task.est ? ` / ${fmtDur(task.est)}` : ''}</span></div>${task.est ? html`<div class="bar" style="margin-top:6px"><i style="width:${Math.min(100, Math.round(logged / task.est * 100))}%"></i></div>` : ''}</div>` : ''}
       <div class="field"><span>${t('Steps')}${task.steps.length ? ` · ${task.steps.filter(s => s.done).length}/${task.steps.length}` : ''}</span>
@@ -232,30 +237,32 @@ ACT['open-task'] = (el, e) => { if (e.target.closest('input,textarea,select')) r
 ACT['close-task'] = () => setUI(u => { u.taskOpen = ''; });
 ACT['toggle-task'] = el => {
   const task = byId(state.tasks, el.dataset.id); if (!task) return;
-  const toDone = task.status !== 'done';
-  toggleTask(task.id);
-  if (toDone) {
-    Sound.tick();
-    const today = todayStr();
-    const left = openTasks().filter(x => x.due && x.due <= today).length;
-    if (!left && task.due && task.due <= today) { confetti(); toastUndo(t('Everything due today is done. Nice.')); }
-    else toastUndo(task.repeat !== 'none' ? t('Done — next one scheduled') : t('Task completed'));
-  }
+  if (isOpen(task)) completeTask(task);
+  else toggleTask(task.id, false);
 };
+function completeTask(task) {
+  if (!isOpen(task)) return;
+  const nextDue = toggleTask(task.id, true);
+  Sound.tick();
+  const today = todayStr();
+  const finishedDue = task.due && task.due <= today && !openTasks().some(x => x.due && x.due <= today);
+  if (finishedDue) confetti();
+  toastUndo(nextDue ? nextDueLabel(nextDue) : finishedDue ? t('Everything due today is done. Nice.') : t('Task completed'));
+}
 ACT['task-filter'] = el => { ui.tasks._arg = ''; ui.tasks.filter = el.dataset.f; if (el.dataset.f === 'today') go('tasks/today'); else if (route.arg) go('tasks'); else requestRender(); };
 ACT['task-group'] = el => setUI(u => { u.tasks.group = el.dataset.g; u.tasks.layout = 'list'; });
 ACT['task-layout'] = el => setUI(u => { u.tasks.layout = el.dataset.l; });
 ACT['task-set'] = el => {
   const f = el.dataset.f; let v = el.dataset.v;
   if (f === 'priority') v = +v;
-  if (f === 'status') { const task = byId(state.tasks, ui.taskOpen); if (v === 'done' && task.status !== 'done') { toggleTask(task.id, true); Sound.tick(); return; } if (v !== 'done' && task.status === 'done') { commit(s => { const x = byId(s.tasks, task.id); x.status = v; x.doneAt = 0; }); return; } }
-  mutTask(task => { task[f] = v; });
+  if (f === 'status') { const task = byId(state.tasks, ui.taskOpen); if (v === 'done' && task.status !== 'done') { completeTask(task); return; } if (v !== 'done' && task.status === 'done') { commit(s => { const x = byId(s.tasks, task.id); x.status = v; x.doneAt = 0; }); return; } }
+  mutTask(task => setTaskField(task, f, v));
 };
 ON.change['task-field'] = el => {
   const f = el.dataset.f; let v = el.value;
   if (f === 'est') v = clamp(Math.round(+v || 0), 0, 600);
   if (f === 'title') { v = v.replace(/\n/g, ' ').trim(); if (!v) { requestRender(); return; } }
-  mutTask(task => { task[f] = v; });
+  mutTask(task => setTaskField(task, f, v));
 };
 ON.input.autogrow = el => { el.style.height = 'auto'; el.style.height = el.scrollHeight + 'px'; };
 ON.keydown = ON.keydown || {};
@@ -273,7 +280,7 @@ ACT['task-menu'] = el => {
   const task = byId(state.tasks, el.dataset.id); if (!task) return;
   openMenu(el, [
     { icon: 'layers', label: t('Duplicate'), fn: () => { const copy = newTask({ ...task, id: uid(), title: task.title + ' ' + t('(copy)'), status: 'todo', doneAt: 0, createdAt: Date.now(), steps: task.steps.map(s => ({ ...s, id: uid(), done: false })) }); commit(s => { s.tasks.push(copy); }); ui.taskOpen = copy.id; } },
-    { icon: 'calendar', label: t('Move to tomorrow'), fn: () => mutTask(x => { x.due = addDays(todayStr(), 1); }) },
+    { icon: 'calendar', label: t('Move to tomorrow'), fn: () => mutTask(x => setTaskField(x, 'due', addDays(todayStr(), 1))) },
     { icon: 'cards', label: t('Log time manually'), fn: () => openLogModal({ taskId: task.id, subjectId: task.subjectId }) },
     '-',
     { icon: 'trash', label: t('Delete'), danger: true, fn: () => ACT['del-task'](el) },
@@ -339,7 +346,7 @@ document.addEventListener('drop', e => {
   const id = _dragTask, st = col.dataset.status, task = byId(state.tasks, id);
   col.classList.remove('over');
   if (!task || task.status === st) return;
-  if (st === 'done') { toggleTask(id, true); Sound.tick(); }
+  if (st === 'done') completeTask(task);
   else commit(s => { const x = byId(s.tasks, id); x.status = st; x.doneAt = 0; });
 });
 

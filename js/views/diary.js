@@ -131,7 +131,7 @@ function openDayOff(date) {
       commit(s => {
         s.daysOff = s.daysOff.filter(x => x.end < start || x.start > end);         // the new range replaces whatever it overlaps
         s.daysOff.push({ id: uid(), name: d.name.trim().slice(0, 40), start, end });
-        if (d.move) for (const x of s.tasks) if (isOpen(x) && x.due >= start && x.due <= end && x.subjectId) { const nx = nextLessonDate(x.subjectId, end); if (nx) x.due = nx; }
+        if (d.move) for (const x of s.tasks) if (isOpen(x) && x.due >= start && x.due <= end && x.subjectId) { const nx = nextLessonDate(x.subjectId, end); if (nx) setTaskField(x, 'due', nx); }
       });
       toastUndo(start === end ? t('{d}: no school', { d: fmtDate(start, 'short') }) : t('No school {a} – {b}', { a: fmtDate(start, 'short'), b: fmtDate(end, 'short') }));
     },
