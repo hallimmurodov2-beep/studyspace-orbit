@@ -48,10 +48,18 @@ function greeting() {
 }
 function minsLabel(n) { return n < 60 ? `${n} ${t('min')}` : fmtDur(n); }
 
-function nowPanel(agenda) {
-  const now = nowMin();
-  const cur = agenda.find(a => toMin(a.start) <= now && now < toMin(a.end));
-  const next = agenda.find(a => toMin(a.start) > now);
+function todaySlot(agenda, clock = new Date()) {
+  const now = clock.getHours() * 60 + clock.getMinutes();
+  const pending = agenda.filter(a => !a.done);
+  const active = pending.filter(a => toMin(a.start) <= now && now < toMin(a.end));
+  const cur = active.find(a => a.kind === 'lesson') || active[0];
+  const next = pending.find(a => toMin(a.start) > now);
+  const boundary = Math.min(cur ? toMin(cur.end) : Infinity, next ? toMin(next.start) : Infinity);
+  const available = Math.floor(boundary - now - (clock.getSeconds() + clock.getMilliseconds() / 1000) / 60);
+  return { now, cur, next, available, minutes: Math.min(state.settings.focusMin, available), tooShort: available < (cur ? 1 : 5) };
+}
+
+function nowPanel(agenda, { now, cur, next, available }) {
   if (cur) {
     const left = toMin(cur.end) - now, total = toMin(cur.end) - toMin(cur.start);
     return html`<div class="now">
@@ -63,9 +71,9 @@ function nowPanel(agenda) {
     </div>`;
   }
   if (next) {
-    const inMin = toMin(next.start) - now;
+    const inMin = available;
     return html`<div class="now">
-      <div class="eyebrow">${t('Free for {n}', { n: minsLabel(inMin) })}</div>
+      <div class="eyebrow">${inMin ? t('Free for {n}', { n: minsLabel(inMin) }) : t('Starting in less than a minute')}</div>
       <div class="now-title">${t('Next')}: ${next.title}</div>
       <div class="small muted">${next.start} – ${next.end}${next.room ? ` · ${next.room}` : ''}</div>
     </div>`;
@@ -77,28 +85,31 @@ function nowPanel(agenda) {
   </div>`;
 }
 
-function upNext() {
-  const task = suggestedTask();
-  const mins = state.settings.focusMin;
-  if (Timer.active() && Timer.isFocus()) {
+function upNext({ cur, tooShort, minutes }, tasks) {
+  if (Timer.active()) {
     const tk = byId(state.tasks, state.timer.taskId);
+    const label = state.timer.status === 'paused' ? t('Paused') : Timer.isFocus() ? t('In focus') : t('On a break');
     return html`<div class="upnext live">
-      <div class="grow"><div class="eyebrow">${t('In focus')}</div><div class="h3 trunc">${tk ? tk.title : t('Open focus')}</div></div>
-      <button class="btn primary" data-act="go" data-to="focus">${icon('timer', 16)}<span data-clock class="num">${Timer.clock()}</span></button>
+      <div class="grow"><div class="eyebrow">${label}</div><div class="h3 trunc">${Timer.isFocus() ? (tk ? tk.title : t('Open focus')) : t('Break timer')}</div></div>
+      <button class="btn primary" data-act="go" data-to="focus" aria-label="${t('Return to timer')}">${icon('timer', 16)}<span data-clock class="num">${Timer.clock()}</span></button>
     </div>`;
   }
+  // The adjoining Now panel already shows the class action or the imminent commitment.
+  if (cur?.kind === 'lesson' || tooShort) return '';
+  const linked = cur && byId(state.tasks, cur.taskId);
+  const task = linked && isOpen(linked) ? linked : tasks[0];
   if (!task) return html`<div class="upnext">
-    <div class="grow"><div class="eyebrow">${t('Up next')}</div><div class="h3">${t('You are all caught up')}</div></div>
+    <div class="grow"><div class="eyebrow">${t('Up next')}</div><div class="h3">${t('No tasks for today')}</div></div>
     <button class="btn soft" data-act="quick-add">${icon('plus', 16)}${t('Add a task')}</button>
   </div>`;
-  const why = isOverdue(task) ? t('Overdue') : task.due === todayStr() ? t('Due today') : task.due ? t('Due {d}', { d: relDay(task.due).toLowerCase() }) : task.priority === 3 ? t('High priority') : t('Good one to start');
+  const why = task === linked ? t('Scheduled now') : isOverdue(task) ? t('Overdue') : task.due === todayStr() ? t('Due today') : task.due ? t('Due {d}', { d: relDay(task.due).toLowerCase() }) : task.priority === 3 ? t('High priority') : t('Good one to start');
   return html`<div class="upnext stack">
     <div data-act="open-task" data-id="${task.id}" style="cursor:pointer;min-width:0">
       <div class="eyebrow">${t('Up next')} · <span style="color:${isOverdue(task) ? 'var(--danger)' : 'var(--accent)'}">${why}</span></div>
       <div class="h3 upnext-title">${task.title}</div>
     </div>
     <div class="row" style="gap:6px">${subjChip(task.subjectId)}${task.est ? html`<span class="chip">${icon('clock', 12)}${fmtDur(task.est)}</span>` : ''}<span class="grow"></span>
-      <button class="btn primary" data-act="focus-task" data-id="${task.id}">${icon('play', 14)}${t('Focus {n} min', { n: mins })}</button></div>
+      <button class="btn primary" data-act="today-focus" data-id="${task.id}" data-minutes="${minutes}">${icon('play', 14)}${t('Focus {n} min', { n: minutes })}</button></div>
   </div>`;
 }
 
@@ -159,6 +170,7 @@ VIEWS.today = {
   render() {
     const today = todayStr();
     const agenda = agendaOn(today);
+    const slot = todaySlot(agenda);
     const tasks = openTasks().filter(x => (x.due && x.due <= today) || x.planned === today || x.status === 'doing')
       .sort((a, b) => taskScore(b) - taskScore(a));
     const doneToday = state.tasks.filter(x => x.status === 'done' && x.doneAt >= startOfDay());
@@ -191,8 +203,8 @@ VIEWS.today = {
         <section class="card orbit-card">
           ${dayOrbit(today)}
           <div class="orbit-side">
-            ${nowPanel(agenda)}
-            ${upNext()}
+            ${nowPanel(agenda, slot)}
+            ${upNext(slot, tasks)}
           </div>
         </section>
 
@@ -244,6 +256,17 @@ VIEWS.today = {
   },
 };
 
+ACT['today-focus'] = el => {
+  if (Timer.active()) { go('focus'); return; }
+  const slot = todaySlot(agendaOn(todayStr()));
+  const task = byId(state.tasks, el.dataset.id);
+  if (!task || !isOpen(task) || slot.cur?.kind === 'lesson' || slot.tooShort || slot.minutes !== +el.dataset.minutes) {
+    requestRender();
+    return;
+  }
+  Timer.start({ mode: 'focus', flow: false, taskId: task.id, minutes: slot.minutes });
+  go('focus');
+};
 ACT['focus-task'] = el => { Timer.start({ mode: 'focus', taskId: el.dataset.id }); go('focus'); };
 ACT['plan-day'] = () => { go('calendar'); openAutoPlan(); };
 ON.submit['inline-add'] = (form, e) => {
