@@ -325,7 +325,13 @@ function openEventModal(pre = {}) {
       if (d.end <= d.start) { toast(t('The end time must be after the start.'), { kind: 'danger' }); return false; }
       const task = byId(state.tasks, d.taskId);
       const data = { title: d.title.trim() || (task ? task.title : ''), subjectId: d.subjectId || (task ? task.subjectId : ''), taskId: d.taskId, date: d.date, start: d.start, end: d.end };
-      if (editing) commit(s => { Object.assign(byId(s.events, editing.id), data, { done: !!d.done, auto: false }); });
+      if (editing) {
+        const block = byId(state.events, editing.id);
+        if (!block) { toast(t('This block was removed.')); return; }
+        const moved = block.date !== data.date || block.start !== data.start || block.end !== data.end;
+        commit(() => { Object.assign(block, data, { done: !!d.done, auto: false }); });
+        if (moved) toastUndo(t('Block moved to {day}, {start}–{end}', { day: fmtDate(data.date, 'short'), start: data.start, end: data.end }));
+      }
       else { commit(s => { s.events.push({ id: uid(), ...data, done: false, auto: false }); }); toast(t('Block added to {day}', { day: relDay(d.date).toLowerCase() })); }
     },
   });

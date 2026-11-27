@@ -179,10 +179,31 @@ VIEWS.tasks = {
 function nextDueLabel(date) {
   return t('Next due {date}', { date: fmtDate(date, { weekday: 'long', day: 'numeric', month: 'short' }) });
 }
+function drawerStudyBlocks(task, blocks, today) {
+  const now = nowMin();
+  const next = blocks.find(b => b.date > today || toMin(b.end) > now) || blocks[blocks.length - 1];
+  const expanded = ui.expandedBlockTask === task.id;
+  return html`<div class="field">
+    <span>${t('Study blocks')}</span>
+    <div class="col" id="drawer-blocks">
+      ${(expanded ? blocks : [next]).map(b => {
+        const when = `${fmtDate(b.date, 'short')} · ${b.start}–${b.end}`;
+        return html`<button type="button" class="btn" data-key="block-${b.id}" data-act="edit-event" data-id="${b.id}" aria-label="${t('Edit study block, {when}', { when })}">
+          ${icon('clock', 15)}<span class="grow num">${when}</span>${icon('edit', 15)}</button>`;
+      })}
+    </div>
+    <div class="row wrap">
+      ${blocks.length > 1 ? html`<button class="btn sm ghost" data-act="drawer-toggle-blocks" aria-controls="drawer-blocks" aria-expanded="${String(expanded)}">${expanded ? t('Show less') : t('Show all {n} blocks', { n: blocks.length })}</button>` : ''}
+      <button class="btn sm" data-act="schedule-task" data-id="${task.id}">${icon('plus', 14)}${t('Add another block')}</button>
+    </div>
+  </div>`;
+}
 function taskDrawer(task) {
   const logged = taskLogged(task.id);
   const nextDue = isOpen(task) && nextRepeatDate(task.due, task.repeat, task.repeatMonthDay);
   const today = todayStr();
+  const blocks = isOpen(task) ? state.events.filter(b => b.taskId === task.id && !b.done && b.date >= today)
+    .sort((a, b) => a.date.localeCompare(b.date) || a.start.localeCompare(b.start) || a.end.localeCompare(b.end)) : [];
   const seg = (field, opts, cur) => html`<div class="seg">${opts.map(([v, l, c]) => html`<button type="button" class="${String(cur) === String(v) ? 'on' : ''}" data-act="task-set" data-f="${field}" data-v="${v}" ${c ? raw(`style="--pc:${c}"`) : ''}>${c ? html`<i class="dot" style="--c:${c}"></i>` : ''}${t(l)}</button>`)}</div>`;
   return html`<div class="drawer-scrim" data-act="close-task"></div>
   <aside class="drawer" id="drawer" data-key="drawer-${task.id}">
@@ -204,6 +225,7 @@ function taskDrawer(task) {
       <div class="row wrap" style="gap:6px;margin-top:-4px">
         ${[[t('Today'), today], [t('Tomorrow'), addDays(today, 1)], ...(nextLessonDate(task.subjectId) ? [[t('Next class'), nextLessonDate(task.subjectId)]] : []), [t('Next week'), addDays(weekStart(today), 7)], [t('No date'), '']].map(([l, v]) => html`<button class="chip ${task.due === v ? 'on' : ''}" data-act="task-set" data-f="due" data-v="${v}">${l}</button>`)}
       </div>
+      ${blocks.length ? drawerStudyBlocks(task, blocks, today) : ''}
       <div class="field"><span>${t('Priority')}</span>${seg('priority', [[0, 'None'], [1, 'Low', '#3d8bff'], [2, 'Medium', '#f2a52f'], [3, 'High', '#ff5d5d']], task.priority)}</div>
       <div class="form-grid">
         <label class="field"><span>${t('Estimate (min)')}</span><input type="number" min="0" max="600" step="5" class="input" value="${task.est || ''}" placeholder="—" data-change="task-field" data-f="est"></label>
@@ -225,13 +247,14 @@ function taskDrawer(task) {
     </div>
     <div class="drawer-foot">
       ${task.status === 'done' ? '' : html`<button class="btn primary grow" data-act="focus-task" data-id="${task.id}">${icon('play', 14)}${t('Start focus')}</button>
-      <button class="btn" data-act="schedule-task" data-id="${task.id}">${icon('calendar', 15)}${t('Schedule|button')}</button>`}
+      ${blocks.length ? '' : html`<button class="btn" data-act="schedule-task" data-id="${task.id}">${icon('calendar', 15)}${t('Schedule|button')}</button>`}`}
       <button class="btn icon danger ${task.status === 'done' ? '' : ''}" data-act="del-task" data-id="${task.id}" title="${t('Delete')}">${icon('trash', 16)}</button>
     </div>
   </aside>`;
 }
 
 const mutTask = (fn, opts) => commit(s => { const task = byId(s.tasks, ui.taskOpen); if (task) fn(task, s); }, opts);
+ACT['drawer-toggle-blocks'] = () => setUI(u => { u.expandedBlockTask = u.expandedBlockTask === u.taskOpen ? '' : u.taskOpen; });
 
 ACT['open-task'] = (el, e) => { if (e.target.closest('input,textarea,select')) return; setUI(u => { u.taskOpen = u.taskOpen === el.dataset.id ? '' : el.dataset.id; }); };
 ACT['close-task'] = () => setUI(u => { u.taskOpen = ''; });
