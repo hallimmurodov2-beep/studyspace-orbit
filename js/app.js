@@ -178,10 +178,6 @@ function paletteItems(q) {
   const push = (group, ic, label, run, hint = '') => items.push({ group, ic, label, run, hint });
   const ql = q.trim().toLowerCase();
   const match = s => !ql || String(s).toLowerCase().includes(ql);
-  if (ql) {
-    const p = parseQuick(q);
-    push(t('Create'), 'plus', t('Add task “{title}”', { title: p.title || q }), () => addQuickTask(q), [p.due && relDay(p.due), p.est && fmtDur(p.est), subjName(p.subjectId)].filter(Boolean).join(' · '));
-  }
   for (const n of [...NAV_VIEWS, ['settings', 'Settings', 'settings']]) if (match(t(n[1])) || match(n[1])) push(t('Go to'), n[2], t(n[1]), () => go(n[0]));
   const acts = [
     ['timer', 'Start a focus session', () => { go('focus'); Timer.start({ mode: 'focus' }); }],
@@ -203,12 +199,31 @@ function paletteItems(q) {
   ];
   for (const [ic, label, run] of acts) if (match(t(label)) || match(label)) push(t('Actions'), ic, t(label), run);
   if (ql) {
-    openTasks().filter(x => match(x.title)).slice(0, 6).forEach(x => push(t('Tasks'), 'tasks', x.title, () => setUI(u => { u.taskOpen = x.id; }), [subjName(x.subjectId), x.due && relDay(x.due)].filter(Boolean).join(' · ')));
-    state.subjects.filter(x => match(x.name)).slice(0, 4).forEach(x => push(t('Subjects'), x.icon || 'book', x.name, () => go('subjects/' + x.id)));
-    state.exams.filter(x => match(x.title)).slice(0, 4).forEach(x => push(t('Exams'), 'exam', x.title, () => go('exams'), relDay(x.date)));
-    state.projects.filter(x => match(x.title)).slice(0, 4).forEach(x => push(t('Projects'), 'folder', x.title, () => go('tasks/project/' + x.id)));
-    state.cards.filter(x => match(x.front) || match(x.back)).slice(0, 5).forEach(x => push(t('Flashcards'), 'cards', x.front, () => go('cards/' + x.deckId), x.back.slice(0, 40)));
-    state.tasks.filter(x => x.status === 'done' && match(x.title)).slice(0, 3).forEach(x => push(t('Completed'), 'check', x.title, () => setUI(u => { u.taskOpen = x.id; })));
+    openTasks().filter(x => match(x.title)).forEach(x => push(t('Tasks'), 'tasks', x.title, () => setUI(u => { u.taskOpen = x.id; }), [subjName(x.subjectId), x.due && relDay(x.due)].filter(Boolean).join(' · ')));
+    state.subjects.filter(x => match(x.name)).forEach(x => push(t('Subjects'), x.icon || 'book', x.name, () => go('subjects/' + x.id)));
+    state.exams.filter(x => match(x.title)).forEach(x => push(t('Exams'), 'exam', x.title, () => go('exams'), relDay(x.date)));
+    state.projects.filter(x => match(x.title)).forEach(x => push(t('Projects'), 'folder', x.title, () => go('tasks/project/' + x.id)));
+    state.cards.filter(x => match(x.front) || match(x.back)).forEach(x => push(t('Flashcards'), 'cards', x.front, () => go('cards/' + x.deckId), x.back.slice(0, 40)));
+    state.tasks.filter(x => x.status === 'done' && match(x.title)).forEach(x => push(t('Completed'), 'check', x.title, () => setUI(u => { u.taskOpen = x.id; })));
+  }
+  if (ql) {
+    const rank = item => {
+      const label = item.label.toLowerCase();
+      return label === ql ? 0 : label.startsWith(ql) ? 1 : 2;
+    };
+    // Stable ties keep navigation first. Limit each group after ranking so exact hits survive.
+    items.sort((a, b) => rank(a) - rank(b));
+    const limits = new Map([['Tasks', 6], ['Subjects', 4], ['Exams', 4], ['Projects', 4], ['Flashcards', 5], ['Completed', 3]]);
+    const counts = new Map();
+    const matches = items.filter(item => {
+      const count = (counts.get(item.group) || 0) + 1;
+      counts.set(item.group, count);
+      return count <= (limits.get(item.group) || Infinity);
+    });
+    const p = parseQuick(q);
+    matches.push({ group: t('Create'), ic: 'plus', label: t('Add task “{title}”', { title: p.title || q }), run: () => addQuickTask(q),
+      hint: [p.due && relDay(p.due), p.est && fmtDur(p.est), subjName(p.subjectId)].filter(Boolean).join(' · ') });
+    return matches;
   }
   return items;
 }

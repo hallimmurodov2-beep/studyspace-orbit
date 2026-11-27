@@ -164,10 +164,10 @@ const Sync = (() => {
     const remote = await transport.pull(id, rev);
     if (!remote) rev = 0; else if (remote.data) await takeTheirs(remote.data, remote.rev); else rev = remote.rev;
     for (let i = 0; i < 4; i++) {
-      const mine = syncDoc(state);
+      const mine = snap(syncDoc(state));
       if (remote && base && sameJSON(mine, base)) break;
       const res = await transport.push(id, rev, await seal(key, { doc: mine, at: state.updatedAt || Date.now() }));
-      if (res.ok) { rev = res.rev; base = snap(mine); break; }
+      if (res.ok) { rev = res.rev; base = mine; break; }
       await takeTheirs(res.data, res.rev);                                                                  // someone was faster: merge and try again
     }
     live();
@@ -181,10 +181,10 @@ const Sync = (() => {
     running = true; status = 'busy'; repaint();
     try { await round(); status = 'ok'; }
     catch (e) {
-      const offline = (typeof navigator !== 'undefined' && navigator.onLine === false) || (e && e.name === 'TypeError');
+      const offline = (typeof navigator !== 'undefined' && navigator.onLine === false);
       status = offline ? 'offline' : 'error';
       if (e && e.message === STALE) { running = false; again = false; repaint(); return false; }       // sync was turned off or changed meanwhile
-      const cur = meta(); if (cur) setMeta({ ...cur, err: offline ? '' : String(e && e.message || e).slice(0, 120) });
+      const cur = meta(); if (cur) setMeta({ ...cur, err: offline ? '' : (e.name === 'TypeError' ? t('Cannot reach the sync service') : String(e.message || e)).slice(0, 120) });
     }
     running = false; repaint();
     if (again) { again = false; schedule(); }
@@ -219,8 +219,8 @@ const Sync = (() => {
     setMeta(null); await settle(); await saveBase(null); status = 'off'; repaint();
   }
   function init() {
-    if (!meta() || !available) return;
-    status = 'busy'; run();
+    if (!available) return;
+    if (meta()) { status = 'busy'; run(); }
     document.addEventListener('visibilitychange', () => { if (!document.hidden) schedule(300); });
     addEventListener('online', () => schedule(300));
     setInterval(() => { if (!document.hidden && meta()) run(); }, 45000);
