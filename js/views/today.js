@@ -163,14 +163,13 @@ VIEWS.today = {
       .sort((a, b) => taskScore(b) - taskScore(a));
     const doneToday = state.tasks.filter(x => x.status === 'done' && x.doneAt >= startOfDay());
     const focus = focusMinOn(today), goal = state.settings.dailyGoal;
-    const due = dueCount();
     const exams = upcomingExams().slice(0, 3);
     const st = streak();
     const ws = weekStart(today);
     const week = [0, 1, 2, 3, 4, 5, 6].map(i => { const d = addDays(ws, i); return { d, min: focusMinOn(d) }; });
     const weekMax = Math.max(goal, ...week.map(w => w.min));
     const nLessons = agenda.filter(a => a.kind === 'lesson').length;
-    const parts = [nLessons && nt(nLessons, 'class', 'classes'), tasks.length && nt(tasks.length, 'task', 'tasks'), due && nt(due, 'card to review', 'cards to review')].filter(Boolean);
+    const parts = [nLessons && nt(nLessons, 'class', 'classes'), tasks.length && nt(tasks.length, 'task', 'tasks')].filter(Boolean);
     const off = dayOff(today);
 
     return html`
@@ -239,16 +238,6 @@ VIEWS.today = {
           <div class="card-head"><h2 class="h2">${t('Schedule')}</h2><a class="btn sm ghost" href="#/calendar">${t('Week')}${icon('right', 14)}</a></div>
           ${agendaList(agenda, today)}
         </section>
-
-        <section class="card pad">
-          <div class="card-head"><h2 class="h2">${t('Review')}</h2><a class="btn sm ghost" href="#/cards">${t('Decks')}${icon('right', 14)}</a></div>
-          ${state.cards.length ? html`<div class="row" style="gap:14px">
-            <span class="glyph lg" style="--c:var(--accent)">${icon('cards', 24)}</span>
-            <div class="grow"><div class="h3">${due ? nt(due, 'card due', 'cards due') : t('Nothing due right now')}</div><div class="small muted">${due ? t('About {n} min', { n: Math.max(1, Math.round(due * 0.35)) }) : t('Your memory is up to date.')}</div></div>
-            ${due ? html`<button class="btn soft" data-act="study" data-deck="">${t('Review|button')}</button>` : ''}
-          </div>` : html`<div class="small muted">${t('Turn notes into flashcards and Studyspace will schedule the reviews for you.')} <a href="#/cards" style="color:var(--accent);font-weight:600">${t('Create a deck')}</a></div>`}
-        </section>
-
 
       </div>
     </div>`;
