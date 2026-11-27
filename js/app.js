@@ -4,7 +4,7 @@
 const NAV = [
   ['today', 'Today', 'sun'], ['tasks', 'Tasks', 'tasks'], ['calendar', 'Calendar', 'calendar'], ['diary', 'Diary', 'diary'], ['focus', 'Focus', 'timer'],
   'Learn',
-  ['cards', 'Flashcards', 'cards'], ['exams', 'Exams', 'exam'], ['grades', 'Grades', 'star'], ['subjects', 'Subjects', 'book'], ['notes', 'Notes', 'note'],
+  ['cards', 'Flashcards', 'cards'], ['exams', 'Exams', 'exam'], ['grades', 'Grades', 'star'], ['subjects', 'Subjects', 'book'],
   'Reflect',
   ['insights', 'Insights', 'chart'],
 ];
@@ -140,7 +140,6 @@ function newItems() {
     { icon: 'exam', label: t('Exam'), fn: () => openExamModal() },
     { icon: 'star', label: t('Grade'), fn: () => openGradeModal() },
     { icon: 'cards', label: t('Flashcard'), fn: () => openCardModal() },
-    { icon: 'note', label: t('Note'), fn: () => newNote() },
   ];
 }
 
@@ -193,7 +192,6 @@ function paletteItems(q) {
     ['chat', 'Share tomorrow’s homework', () => shareHomework(nextSchoolDay() || addDays(todayStr(), 1))],
     ['layers', 'Enter report card marks', () => { go('grades'); openTermMarks(); }],
     ['cards', 'New flashcard', () => openCardModal()],
-    ['note', 'New note', () => newNote()],
     ['calendar', 'New study block', () => openEventModal()],
     ['moon', 'Toggle light / dark theme', () => ACT['toggle-theme']()],
     ['download', 'Export backup', () => exportBackup()],
@@ -208,7 +206,6 @@ function paletteItems(q) {
     openTasks().filter(x => match(x.title)).slice(0, 6).forEach(x => push(t('Tasks'), 'tasks', x.title, () => setUI(u => { u.taskOpen = x.id; }), [subjName(x.subjectId), x.due && relDay(x.due)].filter(Boolean).join(' · ')));
     state.subjects.filter(x => match(x.name)).slice(0, 4).forEach(x => push(t('Subjects'), x.icon || 'book', x.name, () => go('subjects/' + x.id)));
     state.exams.filter(x => match(x.title)).slice(0, 4).forEach(x => push(t('Exams'), 'exam', x.title, () => go('exams'), relDay(x.date)));
-    state.notes.filter(x => match(x.title) || match(x.body)).slice(0, 5).forEach(x => push(t('Notes'), 'note', x.title || t('Untitled'), () => { ui.notes.open = x.id; go('notes'); }, subjName(x.subjectId)));
     state.projects.filter(x => match(x.title)).slice(0, 4).forEach(x => push(t('Projects'), 'folder', x.title, () => go('tasks/project/' + x.id)));
     state.cards.filter(x => match(x.front) || match(x.back)).slice(0, 5).forEach(x => push(t('Flashcards'), 'cards', x.front, () => go('cards/' + x.deckId), x.back.slice(0, 40)));
     state.tasks.filter(x => x.status === 'done' && match(x.title)).slice(0, 3).forEach(x => push(t('Completed'), 'check', x.title, () => setUI(u => { u.taskOpen = x.id; })));

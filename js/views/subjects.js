@@ -36,7 +36,6 @@ function subjectPage(s) {
   const tasks = sortTasks(openTasks().filter(x => x.subjectId === s.id));
   const exams = upcomingExams().filter(e => e.subjectId === s.id);
   const grades = state.grades.filter(g => g.subjectId === s.id).sort((a, b) => b.date.localeCompare(a.date));
-  const notes = state.notes.filter(n => n.subjectId === s.id).sort((a, b) => b.updatedAt - a.updatedAt);
   const decks = state.decks.filter(d => d.subjectId === s.id);
   const lessons = state.lessons.filter(l => l.subjectId === s.id).sort((a, b) => a.day - b.day || a.start.localeCompare(b.start));
   const tr = currentTerm(), gst = tr ? goalStatus(s.id, tr) : null, inTerm = tr && termOf(today) === tr && officialMark(s.id, tr.id) == null;
@@ -64,9 +63,6 @@ function subjectPage(s) {
       <section class="card pad"><div class="card-head"><h2 class="h2">${t('Tasks')}</h2><a class="btn sm ghost" href="#/tasks/subject/${s.id}">${t('Open in Tasks')}${icon('right', 14)}</a></div>
         ${tasks.length ? html`<div class="tasklist">${tasks.slice(0, 8).map(x => taskRow(x, { noSubject: true }))}</div>` : html`<div class="small muted" style="padding:4px 0 8px">${t('No open tasks for this subject.')}</div>`}
         <form class="quick inline" data-submit="inline-add" data-subject="${s.id}" style="margin-top:12px">${icon('plus', 17)}<input name="q" autocomplete="off" placeholder="${t('Add a task to {name}…', { name: s.name })}"></form>
-      </section>
-      <section class="card pad"><div class="card-head"><h2 class="h2">${t('Notes')}</h2><button class="btn sm ghost" data-act="new-note" data-subject="${s.id}">${icon('plus', 14)}${t('New note')}</button></div>
-        ${notes.length ? html`<div class="col" style="gap:2px">${notes.slice(0, 6).map(n => html`<button class="grade-item" data-act="open-note" data-id="${n.id}">${icon('note', 15, 'faint')}<span class="grow trunc" style="text-align:left">${n.title || t('Untitled')}</span><span class="tiny faint">${fmtDate(ymd(new Date(n.updatedAt)), 'short')}</span></button>`)}</div>` : html`<div class="small muted">${t('Keep formulas, summaries and reading notes here.')}</div>`}
       </section>
     </div>
     <div class="col" style="gap:18px">
