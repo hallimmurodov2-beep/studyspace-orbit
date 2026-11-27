@@ -1,6 +1,11 @@
 'use strict';
 /* ───────────── Tasks: list, board, projects, detail drawer ───────────── */
 
+function taskDates(task, studyStart) {
+  return html`${studyStart ? html`<span class="chip">${icon('clock', 12)}${t('Today at {time}', { time: studyStart })}</span>` : ''}
+        ${dueChip(task, !!studyStart)}`;
+}
+
 function taskRow(task, opts = {}) {
   const done = task.status === 'done';
   const stepsDone = task.steps.filter(s => s.done).length;
@@ -11,8 +16,7 @@ function taskRow(task, opts = {}) {
       <div class="task-title trunc">${task.title}</div>
       <div class="task-meta">
         ${opts.noSubject ? '' : subjChip(task.subjectId)}
-        ${opts.studyStart ? html`<span class="chip">${icon('clock', 12)}${t('Today at {time}', { time: opts.studyStart })}</span>` : ''}
-        ${dueChip(task, !!opts.studyStart)}
+        ${taskDates(task, opts.studyStart)}
         ${task.status === 'doing' ? html`<span class="chip accent">${t('In progress')}</span>` : ''}
         ${task.est ? html`<span class="meta">${icon('clock', 12)}${fmtDur(task.est)}</span>` : ''}
         ${task.steps.length ? html`<span class="meta">${icon('list', 12)}${stepsDone}/${task.steps.length}</span>` : ''}
@@ -26,12 +30,12 @@ function taskRow(task, opts = {}) {
 
 const TASK_FILTERS = [['all', 'All open', 'inbox'], ['today', 'Today', 'sun'], ['week', 'Next 7 days', 'calendar'], ['overdue', 'Overdue', 'alert'], ['done', 'Completed', 'check']];
 
-function filterTasks(f) {
+function filterTasks(f, day) {
   const today = todayStr(), wk = addDays(today, 7);
   if (f === 'done') return state.tasks.filter(x => x.status === 'done').sort((a, b) => b.doneAt - a.doneAt);
+  if (f === 'today') return (day || todayAssignments()).tasks;
   let list = openTasks();
-  if (f === 'today') list = list.filter(x => (x.due && x.due <= today) || x.planned === today);
-  else if (f === 'week') list = list.filter(x => (x.due && x.due <= wk) || (x.planned && x.planned <= wk));
+  if (f === 'week') list = list.filter(x => (x.due && x.due <= wk) || (x.planned && x.planned <= wk));
   else if (f === 'overdue') list = list.filter(x => x.due && x.due < today);
   else if (f.startsWith('subject:')) list = list.filter(x => x.subjectId === f.slice(8));
   else if (f.startsWith('project:')) list = state.tasks.filter(x => x.projectId === f.slice(8));
@@ -69,9 +73,8 @@ function projectProgress(p) {
   return { total, done, pct: total ? done / total : 0 };
 }
 
-function tasksRail(f) {
-  const today = todayStr();
-  const counts = { all: openTasks().length, today: filterTasks('today').length, week: filterTasks('week').length, overdue: filterTasks('overdue').length };
+function tasksRail(f, todayCount) {
+  const counts = { all: openTasks().length, today: todayCount, week: filterTasks('week').length, overdue: filterTasks('overdue').length };
   const activeProjects = state.projects.filter(p => p.status !== 'archived');
   return html`<aside class="rail">
     ${TASK_FILTERS.map(([k, label, ic]) => html`<button class="rail-item ${f === k ? 'on' : ''}" data-act="task-filter" data-f="${k}">${icon(ic, 16)}<span class="grow trunc">${t(label)}</span>${counts[k] ? html`<small class="${k === 'overdue' ? 'hot' : ''}">${counts[k]}</small>` : ''}</button>`)}
@@ -108,16 +111,16 @@ function projectHeader(p) {
   </section>`;
 }
 
-function taskBoard(list) {
+function taskBoard(list, studyBlocks) {
   const cols = [['todo', 'To do'], ['doing', 'In progress'], ['done', 'Done']];
   return html`<div class="kanban">${cols.map(([st, label]) => {
-    const items = st === 'done' ? state.tasks.filter(x => x.status === 'done' && (ui.tasks.filter.startsWith('project:') ? x.projectId === ui.tasks.filter.slice(8) : ui.tasks.filter.startsWith('subject:') ? x.subjectId === ui.tasks.filter.slice(8) : true)).sort((a, b) => b.doneAt - a.doneAt).slice(0, 15)
+    const items = st === 'done' && !studyBlocks ? state.tasks.filter(x => x.status === 'done' && (ui.tasks.filter.startsWith('project:') ? x.projectId === ui.tasks.filter.slice(8) : ui.tasks.filter.startsWith('subject:') ? x.subjectId === ui.tasks.filter.slice(8) : true)).sort((a, b) => b.doneAt - a.doneAt).slice(0, 15)
       : sortTasks(list.filter(x => x.status === st));
     return html`<div class="kan-col" data-status="${st}">
       <div class="kan-head"><span>${t(label)}</span><small>${items.length}</small></div>
       <div class="kan-list">${items.map(x => html`<div class="kan-card ${x.status === 'done' ? 'done' : ''}" draggable="true" data-key="k-${x.id}" data-id="${x.id}" data-act="open-task" style="--c:${subjColor(x.subjectId)}">
         <div class="kan-title">${x.title}</div>
-        <div class="task-meta">${subjChip(x.subjectId)}${dueChip(x)}${x.priority ? html`<span class="meta" style="color:${['', '#3d8bff', '#f2a52f', '#ff5d5d'][x.priority]}">${icon('flag', 12)}</span>` : ''}${x.est ? html`<span class="meta">${fmtDur(x.est)}</span>` : ''}</div>
+        <div class="task-meta">${subjChip(x.subjectId)}${taskDates(x, studyBlocks?.get(x.id)?.start)}${x.priority ? html`<span class="meta" style="color:${['', '#3d8bff', '#f2a52f', '#ff5d5d'][x.priority]}">${icon('flag', 12)}</span>` : ''}${x.est ? html`<span class="meta">${fmtDur(x.est)}</span>` : ''}</div>
       </div>`)}
       ${items.length ? '' : html`<div class="kan-empty">${t('Drop tasks here')}</div>`}</div>
     </div>`; })}</div>`;
@@ -126,11 +129,13 @@ function taskBoard(list) {
 VIEWS.tasks = {
   title: 'Tasks', icon: 'tasks',
   render(arg) {
-    if (arg && arg !== ui.tasks._arg) { ui.tasks._arg = arg; if (arg.startsWith('project/')) ui.tasks.filter = 'project:' + arg.slice(8); else if (arg.startsWith('subject/')) ui.tasks.filter = 'subject:' + arg.slice(8); }
+    if (arg && arg !== ui.tasks._arg) { ui.tasks._arg = arg; if (arg === 'today') ui.tasks.filter = 'today'; else if (arg.startsWith('project/')) ui.tasks.filter = 'project:' + arg.slice(8); else if (arg.startsWith('subject/')) ui.tasks.filter = 'subject:' + arg.slice(8); }
     let f = ui.tasks.filter;
     if (f.startsWith('project:') && !byId(state.projects, f.slice(8))) f = ui.tasks.filter = 'all';
     if (f.startsWith('subject:') && !subjectOf(f.slice(8))) f = ui.tasks.filter = 'all';
-    const list = filterTasks(f);
+    const day = todayAssignments();
+    const list = filterTasks(f, day);
+    const studyBlocks = f === 'today' ? day.blocks : null;
     const project = f.startsWith('project:') ? byId(state.projects, f.slice(8)) : null;
     const subject = f.startsWith('subject:') ? subjectOf(f.slice(8)) : null;
     const title = project ? project.title : subject ? subject.name : t((TASK_FILTERS.find(x => x[0] === f) || TASK_FILTERS[0])[1]);
@@ -150,7 +155,7 @@ VIEWS.tasks = {
       </div>
     </div>
     <div class="tasks-layout">
-      ${tasksRail(f)}
+      ${tasksRail(f, day.tasks.length)}
       <div class="col" style="gap:16px;min-width:0">
         <div class="chips-scroll only-m">${TASK_FILTERS.map(([k, label]) => html`<button class="chip ${f === k ? 'on' : ''}" data-act="task-filter" data-f="${k}">${t(label)}</button>`)}${state.projects.filter(p => p.status !== 'archived').map(p => html`<button class="chip ${f === 'project:' + p.id ? 'on' : ''}" data-act="task-filter" data-f="project:${p.id}">${icon('folder', 12)}${p.title}</button>`)}${state.subjects.map(s => html`<button class="chip ${f === 'subject:' + s.id ? 'on' : ''}" data-act="task-filter" data-f="subject:${s.id}">${s.name}</button>`)}</div>
         ${project ? projectHeader(project) : ''}
@@ -158,10 +163,10 @@ VIEWS.tasks = {
           <form class="quick" data-submit="inline-add" data-input="quick-parse" data-due="${defaults.due || ''}" data-subject="${defaults.subject || ''}" data-project="${defaults.project || ''}">${icon('plus', 18)}<input name="q" autocomplete="off" placeholder="${project || subject ? t('Add a task to {name}…', { name: title }) : t('Add a task — try “Essay draft fri 1h !!”')}"><kbd class="hide-m">Enter</kbd></form>
           <div class="parsed" id="inline-parsed" data-keep></div>
         </div>`}
-        ${board ? taskBoard(openList) : groups.length ? groups.map(g => html`
+        ${board ? taskBoard(openList, studyBlocks) : groups.length ? groups.map(g => html`
           <section data-key="g-${g.key}">
             <div class="group-head ${g.cls}"><span>${g.label}</span><small>${g.items.length}${sum(g.items, x => x.est) && f !== 'done' ? ` · ${fmtDur(sum(g.items, x => x.est))}` : ''}</small></div>
-            <div class="card tasklist framed">${g.items.map(x => taskRow(x, { noProject: !!project, noSubject: !!subject || ui.tasks.group === 'subject' }))}</div>
+            <div class="card tasklist framed">${g.items.map(x => taskRow(x, { studyStart: studyBlocks?.get(x.id)?.start, noProject: !!project, noSubject: !!subject || ui.tasks.group === 'subject' }))}</div>
           </section>`)
           : html`<div class="card">${emptyState(f === 'done' ? 'check' : 'tasks', f === 'overdue' ? t('Nothing overdue') : f === 'done' ? t('Nothing completed yet') : t('No tasks here'), f === 'overdue' ? t('You are on top of everything.') : f === 'done' ? t('Finished tasks will collect here.') : t('Type a task above — dates, durations and priority are understood automatically.'))}</div>`}
         ${doneInProject.length && !board ? html`<section><div class="group-head"><span>${t('Completed')}</span><small>${doneInProject.length}</small></div><div class="card tasklist framed">${doneInProject.map(x => taskRow(x, { noProject: true }))}</div></section>` : ''}
@@ -237,7 +242,7 @@ ACT['toggle-task'] = el => {
     else toastUndo(task.repeat !== 'none' ? t('Done — next one scheduled') : t('Task completed'));
   }
 };
-ACT['task-filter'] = el => { ui.tasks._arg = ''; ui.tasks.filter = el.dataset.f; if (route.arg) go('tasks'); else requestRender(); };
+ACT['task-filter'] = el => { ui.tasks._arg = ''; ui.tasks.filter = el.dataset.f; if (el.dataset.f === 'today') go('tasks/today'); else if (route.arg) go('tasks'); else requestRender(); };
 ACT['task-group'] = el => setUI(u => { u.tasks.group = el.dataset.g; u.tasks.layout = 'list'; });
 ACT['task-layout'] = el => setUI(u => { u.tasks.layout = el.dataset.l; });
 ACT['task-set'] = el => {

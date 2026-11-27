@@ -346,7 +346,7 @@ function boot() {
     if (document.hidden) return;
     const day = todayStr();
     if (day !== _lastDay) { _lastDay = day; requestRender(); return; }
-    if (['today', 'calendar'].includes(route.view) && !modalStack.length && !ui.taskOpen) requestRender();
+    if ((['today', 'calendar'].includes(route.view) || (route.view === 'tasks' && ui.tasks.filter === 'today')) && !modalStack.length && !ui.taskOpen) requestRender();
   }, 30000);
   matchMedia('(prefers-color-scheme: light)').addEventListener('change', () => { applySettings(); requestRender(); });
   /* paper is white: print in the light theme whatever is on screen, then put the chosen theme back */

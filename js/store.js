@@ -238,6 +238,29 @@ function agendaOn(date) {
   return items.sort((a, b) => a.start.localeCompare(b.start) || a.end.localeCompare(b.end));
 }
 
+// Agenda entries are chronological. Keep the first current or upcoming block,
+// or the most recent unfinished block when all of a task's times have passed.
+function plateBlocks(agenda, now) {
+  const blocks = new Map();
+  for (const block of agenda) {
+    if (block.kind !== 'event' || block.done || !block.taskId) continue;
+    const prior = blocks.get(block.taskId);
+    if (!prior || toMin(prior.end) <= now) blocks.set(block.taskId, block);
+  }
+  return blocks;
+}
+
+function dueOrPlannedToday(task, today) {
+  return (task.due && task.due <= today) || task.planned === today || task.status === 'doing';
+}
+
+function todayAssignments(today = todayStr(), agenda = agendaOn(today), now = nowMin()) {
+  const blocks = plateBlocks(agenda, now);
+  const tasks = openTasks().filter(task => dueOrPlannedToday(task, today) || blocks.has(task.id))
+    .sort((a, b) => taskScore(b) - taskScore(a));
+  return { tasks, blocks };
+}
+
 /* ───────────── task rules ───────────── */
 const PRIORITY = ['', 'Low', 'Medium', 'High'];
 function newTask(props = {}) {

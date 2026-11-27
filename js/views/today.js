@@ -165,18 +165,6 @@ function backupBanner() {
 }
 ACT['backup-later'] = () => commit(s => { s.meta.backupSnooze = Date.now() + 7 * DAY; }, { noUndo: true });
 
-// Agenda entries are chronological. Keep the first current or upcoming block,
-// or the most recent unfinished block when all of a task's times have passed.
-function plateBlocks(agenda, now) {
-  const blocks = new Map();
-  for (const block of agenda) {
-    if (block.kind !== 'event' || block.done || !block.taskId) continue;
-    const prior = blocks.get(block.taskId);
-    if (!prior || toMin(prior.end) <= now) blocks.set(block.taskId, block);
-  }
-  return blocks;
-}
-
 ACT['expand-plate'] = () => setUI(u => {
   const today = todayStr();
   u.expandedPlateDate = u.expandedPlateDate === today ? '' : today;
@@ -188,10 +176,7 @@ VIEWS.today = {
     const today = todayStr();
     const agenda = agendaOn(today);
     const slot = todaySlot(agenda);
-    const blocks = plateBlocks(agenda, slot.now);
-    const dueOrPlanned = x => (x.due && x.due <= today) || x.planned === today || x.status === 'doing';
-    const tasks = openTasks().filter(x => dueOrPlanned(x) || blocks.has(x.id))
-      .sort((a, b) => taskScore(b) - taskScore(a));
+    const { tasks, blocks } = todayAssignments(today, agenda, slot.now);
     const expanded = ui.expandedPlateDate === today;
     const doneToday = state.tasks.filter(x => x.status === 'done' && x.doneAt >= startOfDay());
     const focus = focusMinOn(today), goal = state.settings.dailyGoal;
@@ -224,14 +209,14 @@ VIEWS.today = {
           ${dayOrbit(today)}
           <div class="orbit-side">
             ${nowPanel(agenda, slot)}
-            ${upNext(slot, tasks.filter(dueOrPlanned))}
+            ${upNext(slot, tasks.filter(x => dueOrPlannedToday(x, today)))}
           </div>
         </section>
 
         <section class="card pad">
           <div class="card-head">
             <h2 class="h2">${t('On your plate')}</h2>
-            <a class="btn sm ghost" href="#/tasks">${t('All tasks')}${icon('right', 14)}</a>
+            <a class="btn sm ghost" href="#/tasks/today">${t('Open in Tasks')}${icon('right', 14)}</a>
           </div>
           ${tasks.length ? html`<div class="tasklist" id="plate-tasks">${(expanded ? tasks : tasks.slice(0, 8)).map(x => taskRow(x, { studyStart: blocks.get(x.id)?.start }))}</div>`
             : html`<div class="empty" style="padding:18px 10px"><b>${doneToday.length ? t('All done for today') : t('Nothing due today')}</b><p>${doneToday.length ? t('{n} finished. Enjoy the breathing room.', { n: nt(doneToday.length, 'task', 'tasks') }) : t('Add what is on your mind — it takes two seconds.')}</p></div>`}
