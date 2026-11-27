@@ -188,7 +188,7 @@ const ACT = {};                                             // click handlers: d
 const ON = { input: {}, change: {}, submit: {}, keydown: {} };  // other delegated events: data-input="name" …
 const ui = {                                                // transient UI state (never persisted)
   taskOpen: '', tasks: { filter: 'all', group: 'date', layout: 'list' },
-  cal: { anchor: '', tray: false }, insights: { range: 30 },
+  cal: { anchor: '', expandedDue: new Set() }, insights: { range: 30 },
   cards: { q: '' }, grades: { open: '' }, diary: { anchor: '', add: '' }, exams: { past: false }, settings: { tab: 'profile' }, dragging: false,
 };
 let route = { view: 'today', arg: '' };

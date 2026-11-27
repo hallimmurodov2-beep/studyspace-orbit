@@ -41,13 +41,16 @@ function calColumn(date) {
 
 function calAllDay(date) {
   const exams = state.exams.filter(e => e.date === date);
-  const due = state.tasks.filter(x => x.due === date), off = dayOff(date);
+  const due = sortTasks(state.tasks.filter(x => x.due === date)), off = dayOff(date);
   if (!exams.length && !due.length && !off) return html`<div class="cal-all"></div>`;
+  const expanded = ui.cal.expandedDue.has(date);
+  const pill = x => html`<button class="cal-pill ${x.status === 'done' ? 'done' : ''}" data-key="due-${x.id}" data-act="open-task" data-id="${x.id}" title="${x.title}" style="--c:${subjColor(x.subjectId)}"><i class="dot"></i><span class="trunc">${x.title}</span></button>`;
   return html`<div class="cal-all">
     ${off ? html`<span class="cal-pill off" title="${off.name || t('No school')}">${icon('sun', 12)}<span class="trunc">${off.name || t('No school')}</span></span>` : ''}
     ${exams.map(e => html`<a class="cal-pill exam" href="#/exams" style="--c:${subjColor(e.subjectId)}">${icon('exam', 12)}<span class="trunc">${e.title}</span></a>`)}
-    ${due.slice(0, 3).map(x => html`<button class="cal-pill ${x.status === 'done' ? 'done' : ''}" data-act="open-task" data-id="${x.id}" style="--c:${subjColor(x.subjectId)}"><i class="dot"></i><span class="trunc">${x.title}</span></button>`)}
-    ${due.length > 3 ? html`<span class="tiny faint" style="padding-left:4px">+${due.length - 3}</span>` : ''}
+    ${due.slice(0, 3).map(pill)}
+    ${due.length > 3 ? html`<button type="button" class="cal-more" data-act="cal-more-due" data-date="${date}" aria-label="${t(expanded ? 'Show fewer deadlines for {d}' : 'Show {n} more deadlines for {d}', { n: due.length - 3, d: fmtDate(date, 'long') })}" aria-expanded="${String(expanded)}" aria-controls="more-due-${date}">${expanded ? t('Show less') : t('+{n} more', { n: due.length - 3 })}</button>
+      <div class="cal-extra" id="more-due-${date}" ${expanded ? '' : raw('hidden')}>${expanded ? due.slice(3).map(pill) : ''}</div>` : ''}
   </div>`;
 }
 
@@ -104,6 +107,10 @@ ACT['cal-nav'] = el => {
   setUI(u => { u.cal.anchor = d === 0 ? '' : addDays(u.cal.anchor || todayStr(), d * span); });
 };
 ACT['cal-day'] = el => setUI(u => { u.cal.anchor = el.dataset.date; });
+ACT['cal-more-due'] = el => setUI(u => {
+  const dates = u.cal.expandedDue, date = el.dataset.date;
+  if (dates.has(date)) dates.delete(date); else dates.add(date);
+});
 ACT['new-event'] = () => openEventModal();
 ACT['auto-plan'] = () => openAutoPlan();
 ACT['edit-event'] = el => { if (_calSuppress) return; const ev = byId(state.events, el.dataset.id); if (ev) openEventModal(ev); };
@@ -267,8 +274,9 @@ function busyOn(date, events = state.events, pad5 = 5) {
 }
 function freeOn(date, busy, minLen = 15) {
   const s = state.settings;
-  let from = toMin(s.windowStart), to = toMin(s.windowEnd);
-  if (to <= from) to = Math.min(1439, from + 240);
+  if (!isTime(s.windowStart) || !isTime(s.windowEnd) || s.windowEnd <= s.windowStart) return [];
+  const to = toMin(s.windowEnd);
+  let from = toMin(s.windowStart);
   if (date === todayStr()) from = Math.max(from, Math.ceil((nowMin() + 10) / 15) * 15);
   const free = []; let cur = from;
   for (const [a, b] of busy) { if (a > cur) free.push([cur, Math.min(a, to)]); cur = Math.max(cur, b); if (cur >= to) break; }
@@ -360,70 +368,156 @@ function openLessonModal(lesson, preDay) {
   });
 }
 
-/* ── auto-planner: fits open tasks into free time before their deadlines ── */
-function computePlan(days = 7) {
-  const s = state.settings, today = todayStr(), now = nowMin();
-  const replaced = ev => ev.auto && !ev.done && (ev.date > today || (ev.date === today && toMin(ev.start) > now));
-  const keep = state.events.filter(ev => !replaced(ev));
-  const items = openTasks().map(task => {
-    const scheduled = sum(keep.filter(ev => ev.taskId === task.id && !ev.done && (ev.date > today || (ev.date === today && toMin(ev.end) > now))), ev => toMin(ev.end) - toMin(ev.start));
-    return { task, need: Math.min(240, Math.max(0, (task.est || 30) - taskLogged(task.id) - scheduled)) };
-  }).filter(x => x.need >= 10).sort((a, b) => taskScore(b.task) - taskScore(a.task));
-  const proposals = [], load = {};
-  const cap = Math.max(60, Math.round(s.dailyGoal * 1.3));
-  const loadOf = date => (load[date] ??= sum(keep.filter(e => e.date === date), e => toMin(e.end) - toMin(e.start)));
-  const place = (item, date) => {
-    if (loadOf(date) >= cap) return false;
-    const busy = [...busyOn(date, keep), ...proposals.filter(p => p.date === date).map(p => [p.start - 5, p.end + 10])].sort((a, b) => a[0] - b[0]);
-    /* one sitting of up to 50 min; prefer the first gap that fits it whole, otherwise the longest gap */
-    const want = Math.max(15, Math.ceil(Math.min(item.need, 50) / 5) * 5);
-    const free = freeOn(date, busy);
-    const slot = free.find(([a, b]) => b - a >= want) || free.slice().sort((x, y) => (y[1] - y[0]) - (x[1] - x[0]))[0];
-    if (!slot) return false;
-    const dur = Math.min(want, Math.floor((slot[1] - slot[0]) / 5) * 5);
-    if (dur < 15 || (dur < want && dur < 25 && item.need > dur)) return false;
-    proposals.push({ taskId: item.task.id, date, start: slot[0], end: slot[0] + dur });
-    item.need -= dur; load[date] = loadOf(date) + dur;
-    return true;
-  };
-  for (const item of items) {
-    const dueIn = item.task.due ? diffDays(item.task.due, today) : days - 1;
-    const last = clamp(dueIn <= 0 ? 0 : dueIn - (dueIn > 1 ? 1 : 0), 0, days - 1);       // finish the day before it is due when possible
-    for (const [from, to] of [[0, last], [last + 1, days - 1]]) {
-      let progress = true;
-      while (progress && item.need >= 10) {
-        progress = false;
-        for (let i = from; i <= to && item.need >= 10; i++) if (place(item, addDays(today, i))) progress = true;
-      }
-    }
-  }
-  proposals.sort((a, b) => a.date.localeCompare(b.date) || a.start - b.start);
-  return { proposals, replaced: state.events.filter(replaced).map(e => e.id), unplaced: items.filter(x => x.need >= 10).length, considered: items.length };
+/* ── auto-planner: reserve one sitting at a time, spreading large tasks across eligible days ── */
+function placePlanBlock(item, day, proposals) {
+  const budget = Math.min(Math.floor(day.capacity / 5) * 5, Math.max(15, Math.ceil(item.need / 5) * 5));
+  if (budget < 15 || !day.free.length) return false;
+  // For 55–60 minutes, leave enough time for a second sitting of at least 15 minutes.
+  const want = budget <= 50 ? budget : Math.min(50, budget - 15);
+  const length = ([a, b]) => b - a;
+  const gap = day.free.find(g => length(g) >= want) || day.free.reduce((a, b) => length(a) >= length(b) ? a : b);
+  const duration = Math.min(want, Math.floor(length(gap) / 5) * 5);
+  const start = gap[0], end = start + duration;
+  const { id, title, subjectId, due } = item.task;
+  proposals.push({ taskId: id, title, subjectId, due, date: day.date, start, end });
+  gap[0] = end + 10;
+  if (length(gap) < 15) day.free.splice(day.free.indexOf(gap), 1);
+  day.capacity -= duration;
+  item.need -= duration;
+  return true;
 }
 
-function openAutoPlan() {
-  const plan = computePlan(7);
+function fillPlanDays(item, days, proposals) {
+  let placed = true;
+  while (item.need > 0 && placed) {
+    placed = false;
+    for (const day of days) {
+      if (placePlanBlock(item, day, proposals)) placed = true;
+      if (item.need <= 0) break;
+    }
+  }
+}
+
+function computePlan(days = 7) {
+  const today = todayStr(), now = nowMin(), lastDay = addDays(today, days - 1);
+  const previous = [], keep = [], reserved = new Map();
+  for (const ev of state.events) {
+    const upcoming = ev.date > today || (ev.date === today && toMin(ev.start) > now);
+    if (ev.auto && !ev.done && upcoming && ev.date <= lastDay) {
+      previous.push(ev);
+    } else {
+      keep.push(ev);
+      if (!ev.taskId || ev.done || ev.date < today) continue;
+      const start = Math.max(toMin(ev.start), ev.date === today ? now : 0);
+      const minutes = Math.max(0, toMin(ev.end) - start);
+      reserved.set(ev.taskId, (reserved.get(ev.taskId) || 0) + minutes);
+    }
+  }
+  const dailyLimit = Math.max(60, Math.floor(state.settings.dailyGoal * 1.3 / 5) * 5);
+  const byDay = groupBy(keep, ev => ev.date);
+  const week = Array.from({ length: days }, (_, i) => {
+    const date = addDays(today, i), events = byDay.get(date) || [];
+    return { date, free: freeOn(date, busyOn(date, events)), capacity: dailyLimit - sum(events, e => toMin(e.end) - toMin(e.start)) };
+  });
+  const items = [];
+  for (const task of openTasks()) {
+    const pinned = task.planned >= today ? task.planned : '';
+    const deadline = task.due >= today ? task.due : '';
+    if (pinned > lastDay && (!deadline || deadline > lastDay)) continue;
+    const need = (task.est || 30) - taskLogged(task.id) - (reserved.get(task.id) || 0);
+    const cutoff = deadline && deadline <= lastDay ? deadline : '';
+    if (need > 0) items.push({ task, need, pinned, cutoff, score: taskScore(task) });
+  }
+  items.sort((a, b) => (a.cutoff || '9999').localeCompare(b.cutoff || '9999') || b.score - a.score);
+  const proposals = [];
+  for (const item of items) {
+    if (item.pinned && (!item.cutoff || item.pinned <= item.cutoff)) {
+      fillPlanDays(item, week.filter(d => d.date === item.pinned), proposals);
+    }
+  }
+  // After fixed bookings, tackle today's deadlines and overdue work with today's available time.
+  const flexible = items.filter(item => !item.pinned);
+  for (const item of flexible) {
+    if (item.task.due && item.task.due <= today) fillPlanDays(item, week.slice(0, 1), proposals);
+  }
+  // Reserve the remaining days for the nearest live deadlines before allocating more catch-up time.
+  for (const item of flexible) {
+    if (item.need <= 0) continue;
+    fillPlanDays(item, week.filter(d => !item.cutoff || d.date < item.cutoff), proposals);
+    if (item.cutoff) fillPlanDays(item, week.filter(d => d.date === item.cutoff), proposals);
+  }
+
+  // Keep the identity of blocks which already match the preview, including across repeated runs.
+  const previousByTask = groupBy(previous, ev => ev.taskId), matched = new Set();
+  for (const p of proposals) {
+    const same = (previousByTask.get(p.taskId) || []).find(e => e.date === p.date && e.start === fromMin(p.start) && e.end === fromMin(p.end)
+      && e.title === p.title && (e.subjectId || '') === (p.subjectId || ''));
+    if (same) { p.existingId = same.id; matched.add(same.id); }
+  }
+  proposals.sort((a, b) => a.date.localeCompare(b.date) || a.start - b.start);
+  const remaining = items.filter(x => x.need > 0).map(({ task, need, pinned }) =>
+    ({ taskId: task.id, title: task.title, due: task.due, planned: pinned, minutes: need }));
+  return { proposals, replaced: previous.filter(e => !matched.has(e.id)).map(e => e.id), remaining, dailyLimit };
+}
+
+function openAutoPlan(plan = computePlan(), refreshed = false) {
   const byDay = groupBy(plan.proposals, p => p.date);
   const total = sum(plan.proposals, p => p.end - p.start);
-  const body = plan.proposals.length ? html`
-    <p class="muted">${t('Here is a realistic week: your open tasks, fitted into free time between {a} and {b}, most urgent first, never more than 50 minutes at a stretch.', { a: state.settings.windowStart, b: state.settings.windowEnd })}</p>
-    <div class="plan-stats"><div><b class="num">${plan.proposals.length}</b><span>${tn(plan.proposals.length, 'block', 'blocks')}</span></div><div><b class="num">${fmtDur(total)}</b><span>${t('of focused work')}</span></div><div><b class="num">${byDay.size}</b><span>${tn(byDay.size, 'day', 'days')}</span></div></div>
-    <div class="plan-list">${[...byDay.entries()].map(([date, ps]) => html`
-      <div class="plan-day"><div class="eyebrow">${relDay(date)} · ${fmtDate(date, 'short')}</div>
-      ${ps.map(p => { const task = byId(state.tasks, p.taskId); return html`<div class="plan-row" style="--c:${subjColor(task.subjectId)}"><span class="num muted">${fromMin(p.start)}–${fromMin(p.end)}</span><i class="agenda-bar"></i><span class="grow trunc">${task.title}</span>${task.due ? html`<span class="tiny faint">${t('due')} ${relDay(task.due).toLowerCase()}</span>` : ''}</div>`; })}</div>`)}</div>
-    ${plan.unplaced ? html`<div class="chip warn" style="height:auto;padding:8px 12px;white-space:normal;border-radius:10px">${icon('alert', 14)}${t('{n} could not fit completely — consider a longer study window or fewer commitments.', { n: nt(plan.unplaced, 'task', 'tasks') })}</div>` : ''}
-    ${plan.replaced.length ? html`<div class="tiny faint">${t('{n} earlier auto-planned blocks will be replaced. Blocks you made yourself are never touched.', { n: plan.replaced.length })}</div>` : ''}`
-    : emptyState('sparkles', plan.considered ? t('No free time found') : t('Nothing to plan'), plan.considered ? t('Your study window is full this week. Widen it in Settings or move a few blocks.') : t('Add tasks with time estimates and the planner will lay out your week.'));
-  openModal({
+  const additions = plan.proposals.filter(p => !p.existingId);
+  const changes = additions.length || plan.replaced.length;
+  let overview;
+  if (plan.proposals.length) {
+    overview = html`<div class="plan-stats">
+      <div><b class="num">${plan.proposals.length}</b><span>${tn(plan.proposals.length, 'block', 'blocks')}</span></div>
+      <div><b class="num">${fmtDur(total)}</b><span>${t('study time')}</span></div>
+      <div><b class="num">${byDay.size}</b><span>${tn(byDay.size, 'day', 'days')}</span></div>
+    </div>`;
+  } else if (plan.remaining.length) {
+    overview = emptyState('calendar', t('No blocks fit'), t('Check the task dates below. You can adjust study hours and your daily goal in Settings.'));
+  } else {
+    overview = emptyState('calendar', t('No blocks to add'), openTasks().length ? t('There is no work left to schedule in the next seven days.') : t('Add a task to start planning.'));
+  }
+  const body = html`
+    ${refreshed ? html`<p class="plan-notice" role="status">${t('Your schedule changed. Review the updated preview before applying it.')}</p>` : ''}
+    ${total && !changes ? html`<p class="small">${t('Your calendar already matches this plan.')}</p>` : ''}
+    <p class="plan-limits small muted"><span>${t('Study window {a}–{b}', { a: state.settings.windowStart, b: state.settings.windowEnd })}</span>
+      <span>${t('{n} daily limit', { n: fmtDur(plan.dailyLimit) })}</span></p>
+    ${overview}
+    ${plan.remaining.length ? html`<details class="plan-remaining" ${!total || plan.remaining.length <= 3 ? raw('open') : ''}>
+      <summary>${t('Still to schedule')} <span class="num">${fmtDur(sum(plan.remaining, x => x.minutes))} · ${nt(plan.remaining.length, 'task', 'tasks')}</span></summary>
+      <ul>${plan.remaining.map(x => {
+        const dates = [x.planned && t('Planned for {d}', { d: fmtDate(x.planned, 'short') }), x.due && t('Due {d}', { d: fmtDate(x.due, 'short') })].filter(Boolean);
+        return html`<li><div class="grow">${x.title}${dates.length ? html`<div class="tiny muted">${dates.join(' · ')}</div>` : ''}</div><b class="num">${fmtDur(x.minutes)}</b></li>`;
+      })}</ul></details>` : ''}
+    ${total ? html`<div class="plan-list">${[...byDay.entries()].map(([date, blocks]) => html`
+      <div class="plan-day">
+        <div class="eyebrow">${relDay(date)} · ${fmtDate(date, 'short')}</div>
+        ${blocks.map(p => html`<div class="plan-row" style="--c:${subjColor(p.subjectId)}">
+          <span class="num muted">${fromMin(p.start)}–${fromMin(p.end)}</span>
+          <i class="agenda-bar"></i><span class="grow">${p.title}</span>
+          ${p.due ? html`<span class="tiny muted">${t(p.due < todayStr() ? 'Overdue since {d}' : 'Due {d}', { d: fmtDate(p.due, 'short') })}</span>` : ''}
+        </div>`)}
+      </div>`)}</div>` : ''}
+    ${plan.replaced.length ? html`<p class="small muted">${t('Applying this plan removes {n} from this week.', { n: nt(plan.replaced.length, 'previous auto-planned block', 'previous auto-planned blocks') })}</p>` : ''}`;
+  const entry = openModal({
     title: t('Auto-plan the next 7 days'), cls: 'wide', body,
-    foot: plan.proposals.length ? html`<button type="button" class="btn ghost" data-close>${t('Not now')}</button><button class="btn primary">${icon('check', 15)}${t('Apply plan')}</button>` : html`<button type="button" class="btn" data-close>${t('Close')}</button>`,
+    foot: changes ? html`<button type="button" class="btn ghost" data-close>${t('Cancel')}</button><button class="btn primary" data-plan-apply>${icon('check', 15)}${additions.length ? t('Apply plan') : t('Remove unused blocks')}</button>` : html`<button type="button" class="btn" data-close>${t('Close')}</button>`,
     onSubmit: () => {
-      if (!plan.proposals.length) return;
+      if (!changes) return;
+      const current = computePlan();
+      if (JSON.stringify(current) !== JSON.stringify(plan)) {
+        closeModal(entry);
+        openAutoPlan(current, true);
+        return false;
+      }
+      const removed = new Set(plan.replaced);
       commit(s => {
-        s.events = s.events.filter(e => !plan.replaced.includes(e.id));
-        for (const p of plan.proposals) { const task = byId(s.tasks, p.taskId); s.events.push({ id: uid(), title: task.title, subjectId: task.subjectId, taskId: task.id, date: p.date, start: fromMin(p.start), end: fromMin(p.end), done: false, auto: true }); }
+        s.events = s.events.filter(e => !removed.has(e.id));
+        for (const p of additions) {
+          s.events.push({ id: uid(), title: p.title, subjectId: p.subjectId, taskId: p.taskId, date: p.date, start: fromMin(p.start), end: fromMin(p.end), done: false, auto: true });
+        }
       });
-      toastUndo(t('Week planned — {n} added', { n: nt(plan.proposals.length, 'block', 'blocks') }));
+      toastUndo(additions.length ? t('{n} added to your week', { n: nt(additions.length, 'block', 'blocks') }) : t('Unused blocks removed'));
     },
   });
 }
