@@ -165,14 +165,34 @@ function backupBanner() {
 }
 ACT['backup-later'] = () => commit(s => { s.meta.backupSnooze = Date.now() + 7 * DAY; }, { noUndo: true });
 
+// Agenda entries are chronological. Keep the first current or upcoming block,
+// or the most recent unfinished block when all of a task's times have passed.
+function plateBlocks(agenda, now) {
+  const blocks = new Map();
+  for (const block of agenda) {
+    if (block.kind !== 'event' || block.done || !block.taskId) continue;
+    const prior = blocks.get(block.taskId);
+    if (!prior || toMin(prior.end) <= now) blocks.set(block.taskId, block);
+  }
+  return blocks;
+}
+
+ACT['expand-plate'] = () => setUI(u => {
+  const today = todayStr();
+  u.expandedPlateDate = u.expandedPlateDate === today ? '' : today;
+});
+
 VIEWS.today = {
   title: 'Today', icon: 'sun',
   render() {
     const today = todayStr();
     const agenda = agendaOn(today);
     const slot = todaySlot(agenda);
-    const tasks = openTasks().filter(x => (x.due && x.due <= today) || x.planned === today || x.status === 'doing')
+    const blocks = plateBlocks(agenda, slot.now);
+    const dueOrPlanned = x => (x.due && x.due <= today) || x.planned === today || x.status === 'doing';
+    const tasks = openTasks().filter(x => dueOrPlanned(x) || blocks.has(x.id))
       .sort((a, b) => taskScore(b) - taskScore(a));
+    const expanded = ui.expandedPlateDate === today;
     const doneToday = state.tasks.filter(x => x.status === 'done' && x.doneAt >= startOfDay());
     const focus = focusMinOn(today), goal = state.settings.dailyGoal;
     const exams = upcomingExams().slice(0, 3);
@@ -204,7 +224,7 @@ VIEWS.today = {
           ${dayOrbit(today)}
           <div class="orbit-side">
             ${nowPanel(agenda, slot)}
-            ${upNext(slot, tasks)}
+            ${upNext(slot, tasks.filter(dueOrPlanned))}
           </div>
         </section>
 
@@ -213,9 +233,9 @@ VIEWS.today = {
             <h2 class="h2">${t('On your plate')}</h2>
             <a class="btn sm ghost" href="#/tasks">${t('All tasks')}${icon('right', 14)}</a>
           </div>
-          ${tasks.length ? html`<div class="tasklist">${tasks.slice(0, 8).map(x => taskRow(x))}</div>`
+          ${tasks.length ? html`<div class="tasklist" id="plate-tasks">${(expanded ? tasks : tasks.slice(0, 8)).map(x => taskRow(x, { studyStart: blocks.get(x.id)?.start }))}</div>`
             : html`<div class="empty" style="padding:18px 10px"><b>${doneToday.length ? t('All done for today') : t('Nothing due today')}</b><p>${doneToday.length ? t('{n} finished. Enjoy the breathing room.', { n: nt(doneToday.length, 'task', 'tasks') }) : t('Add what is on your mind — it takes two seconds.')}</p></div>`}
-          ${tasks.length > 8 ? html`<a class="small muted" href="#/tasks" style="display:block;padding:8px 4px 0">${t('+ {n} more', { n: tasks.length - 8 })}</a>` : ''}
+          ${tasks.length > 8 ? html`<button class="btn sm ghost" data-act="expand-plate" aria-controls="plate-tasks" aria-expanded="${String(expanded)}">${expanded ? t('Show less') : t('Show {n} more', { n: tasks.length - 8 })}</button>` : ''}
           ${doneToday.length && tasks.length ? html`<div class="tiny faint" style="padding:10px 4px 0">${icon('check', 12, 'inl')} ${t('{n} completed today', { n: doneToday.length })}</div>` : ''}
           <form class="quick inline" data-submit="inline-add" data-due="${today}" style="margin-top:12px">${icon('plus', 17)}<input name="q" autocomplete="off" placeholder="${t('Add a task for today…')}"></form>
         </section>

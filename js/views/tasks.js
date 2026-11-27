@@ -11,7 +11,8 @@ function taskRow(task, opts = {}) {
       <div class="task-title trunc">${task.title}</div>
       <div class="task-meta">
         ${opts.noSubject ? '' : subjChip(task.subjectId)}
-        ${dueChip(task)}
+        ${opts.studyStart ? html`<span class="chip">${icon('clock', 12)}${t('Today at {time}', { time: opts.studyStart })}</span>` : ''}
+        ${dueChip(task, !!opts.studyStart)}
         ${task.status === 'doing' ? html`<span class="chip accent">${t('In progress')}</span>` : ''}
         ${task.est ? html`<span class="meta">${icon('clock', 12)}${fmtDur(task.est)}</span>` : ''}
         ${task.steps.length ? html`<span class="meta">${icon('list', 12)}${stepsDone}/${task.steps.length}</span>` : ''}
@@ -232,7 +233,7 @@ ACT['toggle-task'] = el => {
     Sound.tick();
     const today = todayStr();
     const left = openTasks().filter(x => x.due && x.due <= today).length;
-    if (!left && task.due && task.due <= today) { confetti(); toast(t('Everything due today is done. Nice.')); }
+    if (!left && task.due && task.due <= today) { confetti(); toastUndo(t('Everything due today is done. Nice.')); }
     else toastUndo(task.repeat !== 'none' ? t('Done — next one scheduled') : t('Task completed'));
   }
 };

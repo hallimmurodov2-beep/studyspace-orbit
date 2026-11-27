@@ -127,12 +127,12 @@ function options(list, selected) {
 function emptyState(ic, title, text, action) {
   return html`<div class="empty"><div class="empty-art">${icon(ic, 28)}</div><b>${title}</b><p>${text}</p>${action || ''}</div>`;
 }
-function dueChip(task) {
+function dueChip(task, labelDue = false) {
   if (!task.due) return '';
   const d = diffDays(task.due, todayStr());
   const done = task.status === 'done';
   const cls = done ? '' : d < 0 ? 'danger' : d === 0 ? 'warn' : d === 1 ? 'accent' : '';
-  return html`<span class="chip ${cls}">${icon('calendar', 12)}${relDay(task.due)}</span>`;
+  return html`<span class="chip ${cls}">${icon('calendar', 12)}${labelDue ? t('Due {day}', { day: relDay(task.due) }) : relDay(task.due)}</span>`;
 }
 
 function confetti() {
@@ -187,6 +187,7 @@ const VIEWS = {};                                           // name → { title,
 const ACT = {};                                             // click handlers: data-act="name"
 const ON = { input: {}, change: {}, submit: {}, keydown: {} };  // other delegated events: data-input="name" …
 const ui = {                                                // transient UI state (never persisted)
+  expandedPlateDate: '',
   taskOpen: '', tasks: { filter: 'all', group: 'date', layout: 'list' },
   cal: { anchor: '', expandedDue: new Set() }, insights: { range: 30 },
   cards: { q: '' }, grades: { open: '' }, diary: { anchor: '', add: '' }, exams: { past: false }, settings: { tab: 'profile' }, dragging: false,
