@@ -263,7 +263,16 @@ document.addEventListener('pointerup', () => {
     const a = Math.min(d.a, d.b), b = Math.max(d.a, d.b, a + SNAP);
     openEventModal({ date: d.date, start: fromMin(a), end: fromMin(Math.min(1439, b)) });
   } else if (d.ns != null) {
-    commit(s => { const ev = byId(s.events, d.id); if (ev) { ev.date = d.date; ev.start = fromMin(d.ns); ev.end = fromMin(Math.min(1439, d.ne)); ev.auto = false; } });
+    const ev = byId(state.events, d.id);
+    requestRender();
+    if (!ev) return;
+    const proposed = { date: d.date, start: fromMin(d.ns), end: fromMin(d.ne) };
+    if (reviewBlockTime(proposed, ev.id).overlaps.length) {
+      openEventModal({ ...ev, ...proposed });
+    } else {
+      commit(() => Object.assign(ev, proposed, { auto: false }));
+      toastUndo(t('Study block updated'));
+    }
   } else requestRender();
 });
 window.addEventListener('resize', debounce(() => { if (route.view === 'calendar') requestRender(); }, 150));
@@ -272,34 +281,68 @@ window.addEventListener('resize', debounce(() => { if (route.view === 'calendar'
 function busyOn(date, events = state.events, pad5 = 5) {
   return [...lessonsOn(date).map(l => [toMin(l.start) - pad5, toMin(l.end) + pad5 * 2]), ...events.filter(e => e.date === date).map(e => [toMin(e.start) - pad5, toMin(e.end) + pad5])].sort((a, b) => a[0] - b[0]);
 }
-function freeOn(date, busy, minLen = 15) {
+function freeOn(date, busy, minLen = 15, earliest = date === todayStr() ? Math.ceil((nowMin() + 10) / 15) * 15 : 0) {
   const s = state.settings;
   if (!isTime(s.windowStart) || !isTime(s.windowEnd) || s.windowEnd <= s.windowStart) return [];
   const to = toMin(s.windowEnd);
-  let from = toMin(s.windowStart);
-  if (date === todayStr()) from = Math.max(from, Math.ceil((nowMin() + 10) / 15) * 15);
+  const from = Math.max(toMin(s.windowStart), earliest);
   const free = []; let cur = from;
   for (const [a, b] of busy) { if (a > cur) free.push([cur, Math.min(a, to)]); cur = Math.max(cur, b); if (cur >= to) break; }
   if (cur < to) free.push([cur, to]);
   return free.filter(([a, b]) => b - a >= minLen);
 }
 function findSlot(date, minutes) {
+  minutes = clamp(minutes, 1, 1439);
   const free = freeOn(date, busyOn(date), Math.min(minutes, 15));
-  const fit = free.find(([a, b]) => b - a >= minutes) || free[0];
-  if (fit) return [fit[0], Math.min(fit[1], fit[0] + minutes)];
-  const st = Math.max(toMin(state.settings.windowStart), date === todayStr() ? Math.ceil((nowMin() + 10) / 15) * 15 : 0);
-  return [Math.min(st, 1380), Math.min(1439, Math.min(st, 1380) + minutes)];
+  const fit = free.find(([a, b]) => b - a >= minutes);
+  const earliest = Math.max(toMin(state.settings.windowStart), date === todayStr() ? Math.ceil((nowMin() + 10) / 15) * 15 : 0);
+  const start = Math.min(fit?.[0] ?? free[0]?.[0] ?? earliest, 1439 - minutes);
+  return [start, start + minutes];
 }
 
 /* ── study block editor ── */
+function reviewBlockTime({ date, start, end }, editingId) {
+  if (!isYmd(date) || !isTime(start) || !isTime(end) || end <= start) return { overlaps: [] };
+  const agenda = agendaOn(date).filter(item => item.kind !== 'event' || item.id !== editingId);
+  const overlaps = agenda.filter(item => item.start < end && item.end > start);
+  if (!overlaps.length) return { overlaps };
+  const duration = toMin(end) - toMin(start);
+  const earliest = Math.max(toMin(start), date === todayStr() ? nowMin() : 0);
+  const busy = agenda.map(item => [toMin(item.start), toMin(item.end)]);
+  const slot = freeOn(date, busy, duration, earliest)[0];
+  return { overlaps, suggestion: slot && { start: fromMin(slot[0]), end: fromMin(slot[0] + duration) } };
+}
+
+function showBlockReview(form, review, editing) {
+  const { overlaps, suggestion } = review;
+  const panel = form.querySelector('[data-block-review]');
+  panel.hidden = !overlaps.length;
+  form.querySelector('[data-save-block]').textContent = overlaps.length ? t('Save anyway') : editing ? t('Save') : t('Add block');
+  panel.innerHTML = overlaps.length ? html`
+    <strong>${t('Scheduling conflict')}</strong>
+    <ul>${overlaps.map(item => html`<li>${t(item.kind === 'lesson' ? 'Class' : 'Study block')} · ${item.title} · ${item.start}–${item.end}</li>`)}</ul>
+    ${suggestion ? html`<button type="button" class="btn sm" data-use-slot data-start="${suggestion.start}" data-end="${suggestion.end}">${t('Use {start}–{end}', suggestion)}</button>`
+      : html`<span>${t('No later opening fits the full block within your study hours that day.')}</span>`}` : '';
+}
+
 function openEventModal(pre = {}) {
   const editing = pre.id && byId(state.events, pre.id);
+  let lastReview;
+  function refreshReview(form) {
+    const values = Object.fromEntries(new FormData(form));
+    const review = reviewBlockTime(values, pre.id);
+    const signature = JSON.stringify([values.date, values.start, values.end, review]);
+    const reviewed = lastReview === signature;
+    lastReview = signature;
+    if (!reviewed) showBlockReview(form, review, editing);
+    return reviewed || !review.overlaps.length;
+  }
   const date = pre.date || todayStr();
   let start = pre.start, end = pre.end;
   if (!start) { const [a, b] = findSlot(date, pre.minutes || 45); start = fromMin(a); end = fromMin(b); }
   const tasks = openTasks().slice().sort((a, b) => taskScore(b) - taskScore(a));
   openModal({
-    title: editing ? t('Study block') : t('New study block'),
+    title: editing ? t('Study block') : t('New study block'), cls: 'block-editor',
     body: html`
       <label class="field"><span>${t('What will you work on?')}</span>
         <select class="select" name="taskId" id="ev-task"><option value="">${t('— Free study (no task) —')}</option>${tasks.map(x => html`<option value="${x.id}" ${x.id === pre.taskId ? raw('selected') : ''}>${x.title}</option>`)}${pre.taskId && !tasks.some(x => x.id === pre.taskId) && byId(state.tasks, pre.taskId) ? html`<option value="${pre.taskId}" selected>${byId(state.tasks, pre.taskId).title}</option>` : ''}</select></label>
@@ -310,9 +353,25 @@ function openEventModal(pre = {}) {
         <label class="field"><span>${t('Start')}</span><input type="time" class="input" name="start" value="${start}" step="300" required></label>
         <label class="field"><span>${t('End')}</span><input type="time" class="input" name="end" value="${end}" step="300" required></label>
       </div>
+      <div aria-live="polite"><div class="block-review" data-block-review hidden></div></div>
       ${editing ? html`<label class="row" style="cursor:pointer"><span class="switch"><input type="checkbox" name="done" ${editing.done ? raw('checked') : ''}><i></i></span><span>${t('Done')}</span></label>` : ''}`,
-    foot: html`${editing ? html`<button type="button" class="btn danger left" data-del>${icon('trash', 15)}${t('Delete')}</button>${byId(state.tasks, editing.taskId) && isOpen(byId(state.tasks, editing.taskId)) ? html`<button type="button" class="btn" data-focus>${icon('play', 13)}${t('Focus')}</button>` : ''}` : ''}<button type="button" class="btn ghost" data-close>${t('Cancel')}</button><button class="btn primary">${editing ? t('Save') : t('Add block')}</button>`,
+    foot: html`${editing ? html`<button type="button" class="btn danger left" data-del>${icon('trash', 15)}${t('Delete')}</button>${byId(state.tasks, editing.taskId) && isOpen(byId(state.tasks, editing.taskId)) ? html`<button type="button" class="btn" data-focus>${icon('play', 13)}${t('Focus')}</button>` : ''}` : ''}<button type="button" class="btn ghost" data-close>${t('Cancel')}</button><button class="btn primary" data-save-block>${editing ? t('Save') : t('Add block')}</button>`,
     onMount: (scrim, entry) => {
+      const form = scrim.querySelector('form');
+      const reviewInput = e => {
+        if (['date', 'start', 'end'].includes(e.target.name)) refreshReview(form);
+      };
+      form.addEventListener('input', reviewInput);
+      form.addEventListener('change', reviewInput);
+      form.addEventListener('click', e => {
+        const use = e.target.closest('[data-use-slot]');
+        if (!use) return;
+        form.elements.start.value = use.dataset.start;
+        form.elements.end.value = use.dataset.end;
+        refreshReview(form);
+        form.querySelector('[data-save-block]').focus();
+      });
+      refreshReview(form);
       const sel = scrim.querySelector('#ev-task'), title = scrim.querySelector('[name=title]'), sub = scrim.querySelector('[name=subjectId]');
       sel.addEventListener('change', () => { const task = byId(state.tasks, sel.value); if (task) { title.value = task.title; if (task.subjectId) sub.value = task.subjectId; } });
       const del = scrim.querySelector('[data-del]');
@@ -320,9 +379,10 @@ function openEventModal(pre = {}) {
       const fc = scrim.querySelector('[data-focus]');
       if (fc) fc.onclick = () => { closeModal(entry); Timer.requestFocus({ taskId: editing.taskId, flow: false, minutes: clamp(toMin(editing.end) - toMin(editing.start), 5, 180) }); };
     },
-    onSubmit: d => {
+    onSubmit: (d, form) => {
       if (!isYmd(d.date) || !isTime(d.start) || !isTime(d.end)) return false;
       if (d.end <= d.start) { toast(t('The end time must be after the start.'), { kind: 'danger' }); return false; }
+      if (!refreshReview(form)) return false;
       const task = byId(state.tasks, d.taskId);
       const data = { title: d.title.trim() || (task ? task.title : ''), subjectId: d.subjectId || (task ? task.subjectId : ''), taskId: d.taskId, date: d.date, start: d.start, end: d.end };
       if (editing) {
@@ -332,7 +392,7 @@ function openEventModal(pre = {}) {
         commit(() => { Object.assign(block, data, { done: !!d.done, auto: false }); });
         if (moved) toastUndo(t('Block moved to {day}, {start}–{end}', { day: fmtDate(data.date, 'short'), start: data.start, end: data.end }));
       }
-      else { commit(s => { s.events.push({ id: uid(), ...data, done: false, auto: false }); }); toast(t('Block added to {day}', { day: relDay(d.date).toLowerCase() })); }
+      else { commit(s => { s.events.push({ id: uid(), ...data, done: false, auto: false }); }); toastUndo(t('Block added to {day}', { day: relDay(d.date).toLowerCase() })); }
     },
   });
 }
