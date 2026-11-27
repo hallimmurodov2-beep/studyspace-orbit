@@ -269,10 +269,9 @@ ACT['today-focus'] = el => {
     requestRender();
     return;
   }
-  Timer.start({ mode: 'focus', flow: false, taskId: task.id, minutes: slot.minutes });
-  go('focus');
+  Timer.requestFocus({ flow: false, taskId: task.id, minutes: slot.minutes });
 };
-ACT['focus-task'] = el => { Timer.start({ mode: 'focus', taskId: el.dataset.id }); go('focus'); };
+ACT['focus-task'] = el => Timer.requestFocus({ taskId: el.dataset.id });
 ACT['plan-day'] = () => { go('calendar'); openAutoPlan(); };
 ON.submit['inline-add'] = (form, e) => {
   e.preventDefault();

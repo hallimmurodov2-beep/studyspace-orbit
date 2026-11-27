@@ -180,7 +180,7 @@ function paletteItems(q) {
   const match = s => !ql || String(s).toLowerCase().includes(ql);
   for (const n of [...NAV_VIEWS, ['settings', 'Settings', 'settings']]) if (match(t(n[1])) || match(n[1])) push(t('Go to'), n[2], t(n[1]), () => go(n[0]));
   const acts = [
-    ['timer', 'Start a focus session', () => { go('focus'); Timer.start({ mode: 'focus' }); }],
+    ['timer', 'Start a focus session', () => Timer.requestFocus()],
     ['sparkles', 'Auto-plan my week', () => { go('calendar'); openAutoPlan(); }],
     ['exam', 'New exam', () => openExamModal()],
     ['star', 'Add a grade', () => openGradeModal()],

@@ -115,6 +115,22 @@ ACT['timer-len'] = el => commit(s => { s.settings.focusMin = +el.dataset.n; s.ti
 ACT.zen = () => setUI(u => { u.zen = !u.zen; });
 ACT.ambience = el => { commit(s => { s.settings.ambience = el.dataset.k; }, { noUndo: true }); Timer.syncAudio(); if (state.timer.status !== 'running' && el.dataset.k !== 'off') { Sound.play(el.dataset.k, state.settings.volume); clearTimeout(ACT.ambience._t); ACT.ambience._t = setTimeout(() => { if (state.timer.status !== 'running' || state.timer.mode !== 'focus') Sound.stop(); }, 3500); } };
 ON.input.volume = el => { state.settings.volume = +el.value; Sound.setVolume(+el.value); scheduleSave(); };
-ON.change['timer-task'] = el => commit(s => { const task = byId(s.tasks, el.value); s.timer.taskId = task ? task.id : ''; if (task) s.timer.subjectId = task.subjectId; }, { noUndo: true });
-ON.change['timer-subject'] = el => commit(s => { s.timer.subjectId = el.value; }, { noUndo: true });
+ON.change['timer-task'] = el => {
+  if (Timer.active()) {
+    const taskId = el.value;
+    el.value = state.timer.taskId;
+    Timer.requestFocus({ taskId, subjectId: byId(state.tasks, taskId)?.subjectId || '' });
+    return;
+  }
+  commit(s => { const task = byId(s.tasks, el.value); s.timer.taskId = task ? task.id : ''; if (task) s.timer.subjectId = task.subjectId; }, { noUndo: true });
+};
+ON.change['timer-subject'] = el => {
+  if (Timer.active()) {
+    const subjectId = el.value;
+    el.value = state.timer.subjectId;
+    Timer.requestFocus({ taskId: '', subjectId });
+    return;
+  }
+  commit(s => { s.timer.subjectId = el.value; }, { noUndo: true });
+};
 ACT['del-session'] = el => { commit(s => { s.sessions = s.sessions.filter(x => x.id !== el.dataset.id); }); toastUndo(t('Session removed')); };

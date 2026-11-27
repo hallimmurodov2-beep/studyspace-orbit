@@ -9,12 +9,59 @@ const Timer = {
   active() { return state.timer.status !== 'idle'; },
   isFocus() { return state.timer.mode === 'focus'; },
 
-  start(opts = {}) {
+  requestFocus(opts = {}) {
+    const tm = state.timer;
+    const requested = { ...opts, mode: 'focus' };
+    ui.taskOpen = '';
+    ui.classSheet = null;
+    go('focus');
+    if (!this.active()) { this.start(requested); return; }
+    if (opts.taskId === undefined && opts.subjectId === undefined) return;
+    const focus = this.isFocus();
+    const sameTarget = tm.taskId === opts.taskId && (tm.taskId || tm.subjectId === (opts.subjectId || ''));
+    if (focus && sameTarget) return;
+
+    const current = byId(state.tasks, tm.taskId)?.title || subjName(tm.subjectId) || t('Open focus');
+    const target = byId(state.tasks, opts.taskId)?.title || subjName(opts.subjectId) || t('Open focus');
+    const minutes = this.creditMinutes();
+    const { startedAt, mode, taskId, subjectId } = tm;
+    const entry = openModal({
+      title: focus ? t('Switch focus session?') : t('End this break?'), cls: 'narrow',
+      body: html`<p>${focus ? t('{task} · {time} studied', { task: current, time: fmtDur(minutes) }) : t('Your break is still active.')}</p>
+        <p class="muted">${t('Start focusing on {task}?', { task: target })}</p>`,
+      foot: html`<button type="button" class="btn" data-close autofocus>${focus ? t('Keep session') : t('Continue break')}</button>
+        <button class="btn primary">${focus ? t('Save & switch') : t('End break & start')}</button>`,
+      onSubmit: () => {
+        const live = state.timer;
+        if (!entry.el.isConnected || !this.active() || live.startedAt !== startedAt || live.mode !== mode ||
+            live.taskId !== taskId || live.subjectId !== subjectId) return;
+        if (opts.taskId && !byId(state.tasks, opts.taskId)) return;
+        this.start(requested, true);
+        saveNow();
+      },
+    });
+  },
+  creditMinutes() {
+    const elapsed = this.elapsed();
+    return Math.max(0, Math.round((state.timer.flow ? elapsed : Math.min(elapsed, state.timer.total)) / MIN));
+  },
+  recordFocus(s, minutes, at) {
+    const tm = s.timer, id = uid();
+    s.sessions.push({ id, date: ymd(new Date(at)), at, min: minutes, subjectId: tm.subjectId || byId(s.tasks, tm.taskId)?.subjectId || '', taskId: tm.taskId || '', kind: 'focus', rating: 0 });
+    tm.cycle = (tm.cycle || 0) + 1;
+    return id;
+  },
+  start(opts = {}, switching = false) {
+    if (this.active() && !switching) return;
     const tm = state.timer;
     const mode = opts.mode || tm.mode || 'focus';
     const flow = opts.flow ?? (mode === 'focus' ? tm.flow : false);
     const task = byId(state.tasks, opts.taskId ?? tm.taskId);
     commit(s => {
+      if (switching && this.isFocus()) {
+        const minutes = this.creditMinutes();
+        if (minutes) this.recordFocus(s, minutes, tm.startedAt || Date.now());
+      }
       Object.assign(s.timer, {
         mode, flow, status: 'running', acc: 0, segStart: Date.now(), startedAt: Date.now(),
         total: flow ? 0 : (opts.minutes || this.modeMinutes(mode)) * MIN,
@@ -56,12 +103,11 @@ const Timer = {
   },
   completeFocus(mins, auto, at) {
     const tm = state.timer;
-    const sessionId = uid();
+    let sessionId;
     const task = byId(state.tasks, tm.taskId);
     let next = 'short';
     commit(s => {
-      s.sessions.push({ id: sessionId, date: ymd(new Date(at || tm.startedAt || Date.now())), at: at || tm.startedAt || Date.now(), min: mins, subjectId: tm.subjectId || (task ? task.subjectId : ''), taskId: tm.taskId || '', kind: 'focus', rating: 0 });
-      s.timer.cycle = (s.timer.cycle || 0) + 1;
+      sessionId = this.recordFocus(s, mins, at || tm.startedAt || Date.now());
       next = s.timer.cycle % s.settings.longEvery === 0 ? 'long' : 'short';
       Object.assign(s.timer, { status: 'idle', acc: 0, total: 0, segStart: 0, mode: auto ? next : 'focus', flow: auto ? false : s.timer.flow });
     }, { noUndo: true });
@@ -77,7 +123,7 @@ const Timer = {
   endBreak(auto) {
     commit(s => { Object.assign(s.timer, { status: 'idle', acc: 0, total: 0, segStart: 0, mode: 'focus', flow: false }); }, { noUndo: true });
     this.syncAudio(); this.paint();
-    if (auto) { Sound.soft(); this.notify(t('Break is over'), t('Ready for the next round?')); toast(t('Break is over — ready for the next round?'), { action: t('Start focus'), onAction: () => this.start({ mode: 'focus' }) }); }
+    if (auto) { Sound.soft(); this.notify(t('Break is over'), t('Ready for the next round?')); toast(t('Break is over — ready for the next round?'), { action: t('Start focus'), onAction: () => this.requestFocus() }); }
   },
   tick() {
     const tm = state.timer;

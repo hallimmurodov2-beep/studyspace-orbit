@@ -132,5 +132,5 @@ ACT['subject-menu'] = el => openMenu(el, [
   '-',
   { icon: 'trash', label: t('Delete subject'), danger: true, fn: () => { deleteSubject(el.dataset.id); go('subjects'); } },
 ]);
-ACT['focus-subject'] = el => { Timer.start({ mode: 'focus', taskId: '', subjectId: el.dataset.id }); go('focus'); };
+ACT['focus-subject'] = el => Timer.requestFocus({ taskId: '', subjectId: el.dataset.id });
 ACT['add-lesson'] = el => openLessonModal({ subjectId: el.dataset.subject }, +el.dataset.day || 0);
