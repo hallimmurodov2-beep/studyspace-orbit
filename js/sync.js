@@ -5,8 +5,8 @@
    The server never sees the code or the key — only a fingerprint of the code and the encrypted text.
    Changes made on two devices are merged record by record against the last version both had (a three-way merge),
    so homework written on the phone and a grade entered on the computer both survive. */
-const SYNC_URL = 'https://hdbowgsbjbdcshcqwjzf.supabase.co/rest/v1/rpc/';
-const SYNC_KEY = 'sb_publishable_zJBu-eumHrdKm2hGl8VcyQ_IZFG8q1V';       // a public key: it can only call the three sync functions
+const SYNC_URL = 'https://eurmnldfdripmfemzfta.supabase.co/rest/v1/rpc/';
+const SYNC_KEY = 'sb_publishable_k6awNKzgPQmJHMB6_pfEuw_Il1XxMug';       // a public key: it can only call the three sync functions
 
 /* ── what is synced: everything except what belongs to one device (running timer, backup bookkeeping) ── */
 function syncDoc(s) { const { timer, meta, updatedAt, ...doc } = s; return doc; }
@@ -125,7 +125,7 @@ const Sync = (() => {
 
   /* ── the server: three small functions (replaceable, so tests never touch the network) ── */
   async function rpc(fn, body) {
-    const r = await fetch(SYNC_URL + fn, { method: 'POST', headers: { apikey: SYNC_KEY, Authorization: 'Bearer ' + SYNC_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const r = await fetch(SYNC_URL + fn, { method: 'POST', headers: { apikey: SYNC_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
     if (!r.ok) throw new Error('server ' + r.status);
     const t = await r.text(); return t ? JSON.parse(t) : null;
   }
@@ -152,7 +152,7 @@ const Sync = (() => {
     const m = meta(); if (!m) return;
     const g = gen, live = () => { const cur = meta(); if (g !== gen || !cur || cur.code !== m.code) throw new Error(STALE); };
     const { id, key } = await keysFor(m.code);
-    let base = await loadBase(), rev = m.rev || 0;
+    let base = await loadBase(), rev = m.endpoint === SYNC_URL ? m.rev || 0 : 0;
     const takeTheirs = async (text, r) => {
       live();
       const env = await open(key, text), theirs = tidy(env.doc), mine = syncDoc(state);
@@ -173,7 +173,7 @@ const Sync = (() => {
     live();
     await saveBase(base);
     live();
-    setMeta({ ...meta(), rev, at: Date.now(), err: '' });
+    setMeta({ ...meta(), endpoint: SYNC_URL, rev, at: Date.now(), err: '' });
   }
   async function run() {
     if (!meta() || !available) return false;
@@ -207,7 +207,7 @@ const Sync = (() => {
     const remote = await transport.pull(id, 0);
     if (!remote || !remote.data) throw new Error(t('Nothing is stored under this code. Check it on the other device.'));
     const env = await open(key, remote.data), theirs = tidy(env.doc);
-    if (mode === 'replace') { await saveBase(snap(theirs)); apply(theirs, env.at); setMeta({ code, rev: remote.rev, at: Date.now(), err: '' }); status = 'ok'; repaint(); return true; }
+    if (mode === 'replace') { await saveBase(snap(theirs)); apply(theirs, env.at); setMeta({ code, endpoint: SYNC_URL, rev: remote.rev, at: Date.now(), err: '' }); status = 'ok'; repaint(); return true; }
     await saveBase(null); setMeta({ code, rev: 0, at: 0, err: '' });
     return run();
   }
