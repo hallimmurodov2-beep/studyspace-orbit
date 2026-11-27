@@ -119,50 +119,6 @@ function agendaList(agenda, date) {
   })}</div>`;
 }
 
-/* the evening check: every class of the next school day and whether its homework is done */
-function readyCard() {
-  const day = nextSchoolDay(); if (!day) return '';
-  const subs = [...new Set(lessonsOn(day).map(l => l.subjectId))];
-  const rows = subs.map(sid => ({ sid, hw: sortTasks(state.tasks.filter(x => x.subjectId === sid && x.due === day)) }));
-  const other = sortTasks(state.tasks.filter(x => x.due === day && !subs.includes(x.subjectId)));
-  const all = [...rows.flatMap(r => r.hw), ...other], left = all.filter(isOpen).length;
-  const mins = sum(all.filter(isOpen), x => x.est);                         // tonight's workload, from the estimates written down
-  const exams = state.exams.filter(e => e.date === day);
-  const adding = sid => ui.diary.add === day + '|' + sid;
-  const status = !all.length ? html`<span class="tiny faint">${t('nothing written down')}</span>`
-    : left ? html`<span class="chip warn num">${t('{n} left', { n: left })}</span>` : html`<span class="chip ok">${icon('check', 12)}${t('All set')}</span>`;
-  return html`<section class="card pad ready" data-key="ready-${day}">
-    <div class="card-head"><div style="min-width:0"><h2 class="h2">${t('Next school day')}</h2><div class="small muted">${relDay(day)} · ${fmtDate(day, 'short')} · ${nt(lessonsOn(day).length, 'class', 'classes')}${mins ? html` · <b class="ready-time">${t('about {n} of homework', { n: fmtDur(mins) })}</b>` : ''}</div></div>${status}</div>
-    ${exams.map(e => html`<a class="ready-exam" href="#/exams" style="--c:${subjColor(e.subjectId)}">${icon('exam', 15)}<span class="trunc">${e.title}</span></a>`)}
-    <div class="ready-list">${rows.map(({ sid, hw }) => html`<div class="ready-row" style="--c:${subjColor(sid)}" data-key="rr-${sid}">
-      <span class="ready-subj"><i></i><span class="trunc">${subjName(sid) || t('Class')}</span></span>
-      <div class="dy-hw ${hw.length ? 'has' : ''}">${hw.map(diaryTask)}${adding(sid) ? html`<form class="dy-form" data-submit="diary-hw" data-keydown="diary-hw-key" data-subject="${sid}" data-due="${day}"><input name="q" autocomplete="off" placeholder="${t('Homework… e.g. “p. 54 ex. 3–7”')}"></form>`
-        : html`<button class="dy-add ${hw.length ? '' : 'wide'}" data-act="diary-add" data-subject="${sid}" data-date="${day}" aria-label="${t('Add homework')}">${icon('plus', 13)}${hw.length ? '' : html`<span class="tiny">${t('no homework')}</span>`}</button>`}</div>
-    </div>`)}
-    ${other.length ? html`<div class="ready-row"><span class="ready-subj muted">${icon('inbox', 13)}<span class="trunc">${t('Also due')}</span></span><div class="dy-hw">${other.map(diaryTask)}</div></div>` : ''}</div>
-    <div class="ready-more row wrap"><a class="small muted" href="#/diary">${t('Open the diary')}${icon('right', 13, 'inl')}</a><span class="grow"></span>
-      <button class="linkbtn small" data-act="chat-paste">${icon('chat', 13, 'inl')} ${t('Paste from chat')}</button>${all.length ? html`<button class="linkbtn small" data-act="share-day" data-date="${day}">${t('Share')}</button>` : ''}</div>
-  </section>`;
-}
-
-/* quarter goals that still need work, and the grade each one needs next */
-function goalsCard() {
-  const tr = currentTerm(); if (!tr) return '';
-  const all = state.subjects.map(s => ({ s, st: goalStatus(s.id, tr) })).filter(x => x.st);
-  if (!all.length) return '';
-  const risk = all.filter(x => !x.st.met && !x.st.final).sort((a, b) => (a.st.mark ?? 0) - a.st.goal - ((b.st.mark ?? 0) - b.st.goal));
-  const line = st => st.need == null ? t('no grades yet') : st.need === Infinity ? (st.run ? t('{n} top marks in a row', { n: st.run }) : t('out of reach this term')) : t('needs {n} next', { n: st.need });
-  return html`<section class="card pad goals-card" data-key="goals-${tr.id}">
-    <div class="card-head"><div><h2 class="h2">${t('Quarter goals')}</h2><div class="small muted">${t(tr.name)} · ${t('{n} left', { n: nt(Math.max(0, diffDays(tr.end, todayStr())), 'day', 'days') })}</div></div>
-      <span class="chip ${risk.length ? 'warn' : 'ok'} num">${risk.length ? t('{a} of {b} on track', { a: all.length - risk.length, b: all.length }) : html`${icon('check', 12)}${t('all on track')}`}</span></div>
-    ${risk.length ? html`<div class="goal-list">${risk.slice(0, 4).map(({ s, st }) => html`<button class="goal-row" data-act="goal-open" data-id="${s.id}" style="--c:${s.color}">
-      <i></i><span class="trunc grow">${s.name}</span>
-      <span class="goal-now num">${st.mark != null ? markBadge(st.avg, 'calc sm') : html`<span class="faint">—</span>`}${icon('right', 12, 'faint')}<span class="gmark sm ${LEVEL_CLS[gradeLevel(st.goal, state.settings.gradeScale)]}">${st.goal}</span></span>
-      <span class="tiny ${st.need === Infinity ? 'danger-t' : 'muted'} goal-need">${line(st)}</span>
-    </button>`)}</div>${risk.length > 4 ? html`<div class="tiny faint" style="padding-top:6px">${t('+ {n} more', { n: risk.length - 4 })}</div>` : ''}`
-      : html`<div class="small muted">${t('Every subject with a goal is at or above it. Keep it there.')}</div>`}
-  </section>`;
-}
 /* where the school year stands: the quarter's progress, school days left, and the next day off */
 function yearCard() {
   if (!state.lessons.length) return '';
@@ -214,7 +170,6 @@ VIEWS.today = {
     const week = [0, 1, 2, 3, 4, 5, 6].map(i => { const d = addDays(ws, i); return { d, min: focusMinOn(d) }; });
     const weekMax = Math.max(goal, ...week.map(w => w.min));
     const nLessons = agenda.filter(a => a.kind === 'lesson').length;
-    const evening = !agenda.some(a => a.kind === 'lesson' && toMin(a.end) > nowMin());   // classes over (or none today): tomorrow comes first
     const parts = [nLessons && nt(nLessons, 'class', 'classes'), tasks.length && nt(tasks.length, 'task', 'tasks'), due && nt(due, 'card to review', 'cards to review')].filter(Boolean);
     const off = dayOff(today);
 
@@ -234,7 +189,6 @@ VIEWS.today = {
     ${fileBackupBanner()}${backupBanner()}
     <div class="today-grid">
       <div class="col" style="gap:18px">
-        ${evening ? readyCard() : ''}
         <section class="card orbit-card">
           ${dayOrbit(today)}
           <div class="orbit-side">
@@ -269,8 +223,6 @@ VIEWS.today = {
       </div>
 
       <div class="col" style="gap:18px">
-        ${evening ? '' : readyCard()}
-        ${goalsCard()}
         ${yearCard()}
         <section class="card pad">
           <div class="row" style="gap:18px">
