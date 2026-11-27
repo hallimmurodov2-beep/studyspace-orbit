@@ -136,7 +136,6 @@ ACT['quick-add'] = () => openQuickAdd();
 function newItems() {
   return [
     { icon: 'tasks', label: t('Task'), fn: () => openQuickAdd() },
-    { icon: 'chat', label: t('Homework from a chat'), fn: () => openChatPaste() },
     { icon: 'calendar', label: t('Study block'), fn: () => openEventModal() },
     { icon: 'exam', label: t('Exam'), fn: () => openExamModal() },
     { icon: 'star', label: t('Grade'), fn: () => openGradeModal() },
@@ -191,7 +190,6 @@ function paletteItems(q) {
     ['exam', 'New exam', () => openExamModal()],
     ['star', 'Add a grade', () => openGradeModal()],
     ['list', 'Paste timetable', () => { go('settings/timetable'); openTimetablePaste(); }],
-    ['chat', 'Paste homework from a chat', () => openChatPaste()],
     ['chat', 'Share tomorrow’s homework', () => shareHomework(nextSchoolDay() || addDays(todayStr(), 1))],
     ['layers', 'Enter report card marks', () => { go('grades'); openTermMarks(); }],
     ['cards', 'New flashcard', () => openCardModal()],
@@ -327,13 +325,6 @@ function boot() {
   Sync.init();
   /* coming back to the app: the linked backup file may have been changed on another computer meanwhile */
   document.addEventListener('visibilitychange', () => { if (!document.hidden && FileBackup.status === 'on') FileBackup.checkNewer(); });
-  /* shared to Studyspace from another app (Android share sheet → manifest share_target): straight into the chat reader */
-  const sp = new URLSearchParams(location.search), shared = [sp.get('share-title'), sp.get('share-text'), sp.get('share-url')].filter(Boolean).join('\n');
-  if (shared) {
-    ['share-title', 'share-text', 'share-url'].forEach(k => sp.delete(k));                 // only the shared text leaves the address
-    history.replaceState(null, '', location.pathname + (sp.toString() ? '?' + sp.toString().replace(/=(?=&|$)/g, '') : '') + location.hash);
-    if (state.profile.onboarded) setTimeout(() => openChatPaste(shared), 60);
-  }
   setInterval(checkReminder, 30000); setTimeout(checkReminder, 3000);
   /* a plan sent from Studyspace SAT on this same address */
   setTimeout(checkPackInbox, 400);
