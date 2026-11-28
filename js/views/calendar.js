@@ -377,7 +377,7 @@ function openEventModal(pre = {}) {
       const del = scrim.querySelector('[data-del]');
       if (del) del.onclick = () => { commit(s => { s.events = s.events.filter(x => x.id !== editing.id); }); closeModal(entry); toastUndo(t('Block deleted')); };
       const fc = scrim.querySelector('[data-focus]');
-      if (fc) fc.onclick = () => { closeModal(entry); Timer.requestFocus({ taskId: editing.taskId, flow: false, minutes: clamp(toMin(editing.end) - toMin(editing.start), 5, 180) }); };
+      if (fc) fc.onclick = () => { closeModal(entry); Timer.requestFocus({ taskId: editing.taskId, blockId: editing.done ? '' : editing.id, flow: false, minutes: clamp(toMin(editing.end) - toMin(editing.start), 5, 180) }); };
     },
     onSubmit: (d, form) => {
       if (!isYmd(d.date) || !isTime(d.start) || !isTime(d.end)) return false;

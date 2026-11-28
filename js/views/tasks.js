@@ -263,14 +263,16 @@ ACT['toggle-task'] = el => {
   if (isOpen(task)) completeTask(task);
   else toggleTask(task.id, false);
 };
-function completeTask(task) {
+function completeTask(task, notify = true) {
   if (!isOpen(task)) return;
   const nextDue = toggleTask(task.id, true);
   Sound.tick();
   const today = todayStr();
   const finishedDue = task.due && task.due <= today && !openTasks().some(x => x.due && x.due <= today);
   if (finishedDue) confetti();
-  toastUndo(nextDue ? nextDueLabel(nextDue) : finishedDue ? t('Everything due today is done. Nice.') : t('Task completed'));
+  const message = nextDue ? nextDueLabel(nextDue) : finishedDue ? t('Everything due today is done. Nice.') : t('Task completed');
+  if (notify) toastUndo(message);
+  return message;
 }
 ACT['task-filter'] = el => { ui.tasks._arg = ''; ui.tasks.filter = el.dataset.f; if (el.dataset.f === 'today') go('tasks/today'); else if (route.arg) go('tasks'); else requestRender(); };
 ACT['task-group'] = el => setUI(u => { u.tasks.group = el.dataset.g; u.tasks.layout = 'list'; });

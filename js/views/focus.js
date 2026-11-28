@@ -26,6 +26,7 @@ VIEWS.focus = {
     const tm = state.timer, s = state.settings, st = tm.status, today = todayStr();
     const isBreak = tm.mode !== 'focus';
     const task = byId(state.tasks, tm.taskId);
+    const block = st !== 'idle' && linkedFocusBlock(tm);
     const sessions = sessionsOn(today).slice().sort((a, b) => b.at - a.at);
     const focus = focusMinOn(today), goal = s.dailyGoal;
     const modeKey = tm.mode === 'focus' ? (tm.flow ? 'flow' : 'focus') : tm.mode;
@@ -52,6 +53,7 @@ VIEWS.focus = {
           </div>
         </div>
         ${focusControls(true)}
+        ${block ? html`<div class="small muted">${t('Study block')} · ${focusBlockTime(block)}</div>` : ''}
         <div class="focus-opts">
           <label class="field"><span>${t('Working on')}</span>
             <select class="select" data-change="timer-task"><option value="">${t('Open focus — no task')}</option>${tasks.map(x => html`<option value="${x.id}" ${x.id === tm.taskId ? raw('selected') : ''}>${x.title}${x.subjectId && subjectOf(x.subjectId) ? ` · ${subjName(x.subjectId)}` : ''}</option>`)}</select>

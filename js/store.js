@@ -30,7 +30,7 @@ function freshState() {
     changes: {},                         // one-day timetable changes: { 'YYYY-MM-DD': { lessonId: '' = cancelled | subjectId = replaced by } }
     meta: { lastExport: 0, backupSnooze: 0, lastRemind: '' },   // bookkeeping that undo never rolls back
     reviewLog: {}, newLog: {},
-    timer: { mode: 'focus', status: 'idle', flow: false, total: 0, acc: 0, segStart: 0, taskId: '', subjectId: '', cycle: 0, startedAt: 0 },
+    timer: { mode: 'focus', status: 'idle', flow: false, total: 0, acc: 0, segStart: 0, taskId: '', blockId: '', subjectId: '', cycle: 0, startedAt: 0 },
   };
 }
 
@@ -103,7 +103,7 @@ function listBackups() { try { return JSON.parse(localStorage.getItem(BACKUP_KEY
 function commit(fn, opts = {}) {
   if (!opts.noUndo) {
     const { timer, ...rest } = state;
-    undoStack.push(JSON.stringify(rest));
+    undoStack.push(opts.undoAction || JSON.stringify(rest));
     if (undoStack.length > 30) undoStack.shift();
   }
   fn(state);
@@ -114,6 +114,7 @@ function commit(fn, opts = {}) {
 function undo() {
   const snap = undoStack.pop();
   if (!snap) return false;
+  if (typeof snap === 'function') { commit(snap, { noUndo: true }); return true; }
   const { timer, meta } = state;
   state = normalizeState(JSON.parse(snap));
   state.timer = timer; state.meta = meta;

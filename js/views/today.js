@@ -109,7 +109,7 @@ function upNext({ cur, tooShort, minutes }, tasks) {
       <div class="h3 upnext-title">${task.title}</div>
     </div>
     <div class="row" style="gap:6px">${subjChip(task.subjectId)}${task.est ? html`<span class="chip">${icon('clock', 12)}${fmtDur(task.est)}</span>` : ''}<span class="grow"></span>
-      <button class="btn primary" data-act="today-focus" data-id="${task.id}" data-minutes="${minutes}">${icon('play', 14)}${t('Focus {n} min', { n: minutes })}</button></div>
+      <button class="btn primary" data-act="today-focus" data-block="${task === linked ? cur.id : ''}" data-id="${task.id}" data-minutes="${minutes}">${icon('play', 14)}${t('Focus {n} min', { n: minutes })}</button></div>
   </div>`;
 }
 
@@ -269,7 +269,9 @@ ACT['today-focus'] = el => {
     requestRender();
     return;
   }
-  Timer.requestFocus({ flow: false, taskId: task.id, minutes: slot.minutes });
+  const blockId = slot.cur?.kind === 'event' && slot.cur.taskId === task.id ? slot.cur.id : '';
+  if (blockId !== (el.dataset.block || '')) { requestRender(); return; }
+  Timer.requestFocus({ flow: false, taskId: task.id, blockId, minutes: slot.minutes });
 };
 ACT['focus-task'] = el => Timer.requestFocus({ taskId: el.dataset.id });
 ACT['plan-day'] = () => { go('calendar'); openAutoPlan(); };
