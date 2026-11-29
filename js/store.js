@@ -35,7 +35,7 @@ function freshState() {
 }
 
 let state = freshState();
-let storageOK = true;
+let storageOK = true, localSaved = false;
 const undoStack = [];
 let _renderHook = () => {};
 
@@ -62,7 +62,7 @@ function normalizeState(s) {
 function loadState() {
   try {
     const rawStr = localStorage.getItem(STORE_KEY);
-    if (rawStr) state = normalizeState(JSON.parse(rawStr));
+    if (rawStr) { state = normalizeState(JSON.parse(rawStr)); localSaved = true; }
   } catch (e) {
     storageOK = false;
     console.error('Could not read saved data', e);
@@ -75,13 +75,14 @@ function saveNow() {
   clearTimeout(_saveTimer); _saveTimer = 0;
   try {
     localStorage.setItem(STORE_KEY, JSON.stringify(state));
-    storageOK = true;
+    storageOK = true; localSaved = true;
     dailyBackup();
     if (typeof FileBackup !== 'undefined') FileBackup.schedule();          // the linked backup file follows a moment later
     if (typeof Sync !== 'undefined') Sync.schedule();                      // and so do the other devices, when sync is on
   } catch (e) {
     if (storageOK) { storageOK = false; if (typeof toast === 'function') toast(t('Could not save — browser storage is full or blocked. Export a backup now.'), { kind: 'danger' }); }
   }
+  if (typeof route !== 'undefined' && route.view === 'settings') _renderHook();
 }
 function scheduleSave() { if (!_saveTimer) _saveTimer = setTimeout(saveNow, 250); }
 

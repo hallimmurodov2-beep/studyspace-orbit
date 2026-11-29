@@ -35,13 +35,14 @@ let sidebarHidden = readSidebarHidden();
 
 function shellHTML(v) {
   const sidebarAction = t(sidebarHidden ? 'Show sidebar' : 'Hide sidebar');
+  const toggle = html`<button type="button" class="sidebar-toggle hide-m" data-act="toggle-sidebar" aria-controls="side" aria-expanded="${String(!sidebarHidden)}" aria-label="${sidebarAction}" title="${sidebarAction}">${icon('sidebar', 20)}</button>`;
   const tm = state.timer, p = state.profile;
   const initial = (p.name || 'S').trim().charAt(0).toUpperCase();
   return html`
   ${DEFS}
   <div class="shell ${sidebarHidden ? 'sidebar-hidden' : ''}" id="shell">
     <aside class="side" id="side" ${sidebarHidden ? raw('inert') : ''}>
-      <a class="logo" href="#/today">${LOGO}<div class="logo-name">Studyspace<small>Orbit</small></div></a>
+      <div class="side-brand"><a class="logo" href="#/today">${LOGO}<div class="logo-name">Studyspace<small>Orbit</small></div></a>${sidebarHidden ? '' : toggle}</div>
       <nav class="nav">
         ${NAV.map(n => typeof n === 'string' ? html`<div class="nav-label">${t(n)}</div>` : html`
           <a class="nav-item ${route.view === n[0] ? 'active' : ''}" href="#/${n[0]}" title="${t(n[1])}">${icon(n[2], 19)}<span>${t(n[1])}</span>${navCount(n[0])}</a>`)}
@@ -60,7 +61,7 @@ function shellHTML(v) {
     </aside>
     <div class="main">
       <header class="topbar" id="topbar">
-        <button type="button" class="sidebar-toggle hide-m" data-act="toggle-sidebar" aria-controls="side" aria-expanded="${String(!sidebarHidden)}" aria-label="${sidebarAction}" title="${sidebarAction}">${icon('sidebar', 20)}</button>
+        ${sidebarHidden ? toggle : ''}
         <div class="topbar-title">${t(v.title)}</div>
         <div class="grow"></div>
         ${Timer.active() ? html`<button class="btn sm soft ${sidebarHidden ? '' : 'only-m'}" data-act="go" data-to="focus">${icon('timer', 14)}<span data-clock class="num">${Timer.clock()}</span></button>` : ''}
@@ -93,18 +94,108 @@ function render() {
   Timer.paint();
   const dt = $('.drawer-title');                              // browsers without field-sizing: grow the title to fit
   if (dt && !(window.CSS && CSS.supports('field-sizing', 'content'))) { dt.style.height = 'auto'; dt.style.height = dt.scrollHeight + 'px'; }
+  const main = $('main');
+  main.dataset.reading = readingContext();
   if (v.after) v.after();
+  if (restoreView) {
+    restoreView = false;
+    const saved = readingPlaces.get(main.dataset.reading);
+    if (saved) {
+      main.getAnimations().filter(animation => animation.animationName === 'viewIn').forEach(animation => animation.finish());
+      returnToPlace(saved, false);
+    }
+  } else if (detailOrigin && !ui.taskOpen && !ui.classSheet && !modalStack.length) {
+    returnToPlace(detailOrigin, true);
+    detailOrigin = null;
+  }
 }
 _renderHook = requestRender;
+
+// Reading positions are local to a tab. Each week and task filter has its own return point.
+const readingPlaces = new Map();
+const readingKey = STORE_KEY + '.reading';
+let detailOrigin = null;
+let restoreView = false;
+function readingContext() {
+  if (route.view === 'diary') return 'diary/' + diaryWeek();
+  if (route.view === 'calendar') return 'calendar/' + (ui.cal.anchor || todayStr());
+  if (route.view === 'tasks') return 'tasks/' + ui.tasks.filter + '/' + ui.tasks.layout + '/' + ui.tasks.group;
+  return '';
+}
+function layoutTop(node) {
+  let top = 0;
+  for (; node; node = node.offsetParent) top += node.offsetTop;
+  return top;
+}
+function capturePlace(el) {
+  const main = $('main'), context = main?.dataset.reading;
+  if (!context) return null;
+  let row = el?.closest('[data-key]');
+  if (!row && scrollY > 60) {
+    row = $$('.dy-row[data-key], .task[data-key], .kan-card[data-key], .cal-ev[data-key]', main)
+      .find(node => node.getBoundingClientRect().bottom > 64 && node.getBoundingClientRect().top < innerHeight);
+  }
+  return { context, y: scrollY, row: row && row !== main ? row.dataset.key : '',
+    offset: row ? layoutTop(row) - scrollY : 0, action: el?.dataset.act, id: el?.dataset.id };
+}
+function rememberPlace(place) {
+  if (!place) return;
+  readingPlaces.delete(place.context);
+  readingPlaces.set(place.context, place);
+  if (readingPlaces.size > 32) readingPlaces.delete(readingPlaces.keys().next().value);
+}
+function returnToPlace(place, focus) {
+  if (!place || place.context !== readingContext()) return;
+  const row = place.row && $('main [data-key="' + CSS.escape(place.row) + '"]');
+  window.scrollTo(0, row ? layoutTop(row) - place.offset : place.y);
+  if (!row) return;
+  let target = row;
+  if (place.action && row.dataset.act !== place.action) {
+    target = $$('[data-act]', row).find(el => el.dataset.act === place.action && el.dataset.id === place.id) || row;
+  }
+  if (focus) {
+    if (target.matches('.task, .kan-card')) target = target.querySelector('.task-title, .kan-title') || target;
+    if (target.tabIndex < 0) target.tabIndex = -1;
+    target.focus({ preventScroll: true });
+  }
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    row.classList.add('reading-return');
+    setTimeout(() => row.classList.remove('reading-return'), 950);
+  } else {
+    row.animate([{ outline: '2px solid var(--accent)', outlineOffset: '-2px' },
+      { outline: '2px solid transparent', outlineOffset: '-2px' }], { duration: 1000, easing: 'ease-out' });
+  }
+}
+window.addEventListener('pagehide', () => {
+  rememberPlace(detailOrigin || capturePlace());
+  try {
+    sessionStorage.setItem(readingKey, JSON.stringify({ day: todayStr(), places: [...readingPlaces],
+      diary: ui.diary.anchor, calendar: ui.cal.anchor, filter: ui.tasks.filter, layout: ui.tasks.layout, group: ui.tasks.group }));
+  } catch { /* A private tab can still remember positions while open. */ }
+});
+function loadReadingPlaces() {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(readingKey));
+    if (!saved || saved.day !== todayStr() || (SANDBOX && new URLSearchParams(location.search).has('fresh'))) return;
+    for (const [, place] of saved.places) rememberPlace(place);
+    ui.diary.anchor = saved.diary; ui.cal.anchor = saved.calendar;
+    Object.assign(ui.tasks, { filter: saved.filter, layout: saved.layout, group: saved.group });
+  } catch { /* Start with the default view. */ }
+}
 
 function parseRoute() {
   const h = location.hash.replace(/^#\/?/, '');
   const [view, ...rest] = h.split('/');
   const next = { view: VIEWS[view] ? view : 'today', arg: decodeURIComponent(rest.join('/')) };
   const changed = next.view !== route.view;
+  if (changed || next.arg !== route.arg) {
+    rememberPlace(detailOrigin || capturePlace());
+    detailOrigin = null;
+    restoreView = true;
+  }
   route = next;
   closeMenu();
-  if (changed) { ui.taskOpen = ''; window.scrollTo(0, 0); }
+  if (changed) { ui.taskOpen = ''; ui.classSheet = null; window.scrollTo(0, 0); }
   requestRender();
 }
 window.addEventListener('hashchange', parseRoute);
@@ -115,7 +206,11 @@ document.addEventListener('click', e => {
   const el = e.target.closest('[data-act]');
   if (!el || el.disabled) return;
   const fn = ACT[el.dataset.act];
-  if (fn) fn(el, e);
+  if (fn) {
+    if (el.closest('main') && ['open-task', 'open-class', 'edit-event', 'edit-lesson'].includes(el.dataset.act))
+      detailOrigin = capturePlace(el);
+    fn(el, e);
+  }
 });
 for (const type of ['input', 'change', 'submit', 'keydown']) {
   document.addEventListener(type, e => {
@@ -131,6 +226,7 @@ ACT['toggle-sidebar'] = () => {
   sidebarHidden = !sidebarHidden;
   try { localStorage.setItem(SIDEBAR_KEY, sidebarHidden ? '1' : '0'); } catch { /* The control still works for this session. */ }
   requestRender();
+  queueMicrotask(() => $('.sidebar-toggle')?.focus({ preventScroll: true }));
 };
 ACT.go = el => go(el.dataset.to);
 ACT['toggle-theme'] = () => {
@@ -213,11 +309,12 @@ function paletteItems(q) {
   ];
   for (const [ic, label, run] of acts) if (match(t(label)) || match(label)) push(t('Actions'), ic, t(label), run);
   if (ql) {
-    openTasks().filter(x => match(x.title)).forEach(x => push(t('Tasks'), 'tasks', x.title, () => setUI(u => { u.taskOpen = x.id; }), [subjName(x.subjectId), x.due && relDay(x.due)].filter(Boolean).join(' · ')));
+    openTasks().filter(x => match(x.title)).forEach(x => push(t('Tasks'), 'tasks', x.title, () => setUI(u => { u.taskOpen = x.id; }), [t('Task'), subjName(x.subjectId), x.due && t('Due {d}', { d: fmtDate(x.due, 'short') })].filter(Boolean).join(' · ')));
     state.subjects.filter(x => match(x.name)).forEach(x => push(t('Subjects'), x.icon || 'book', x.name, () => go('subjects/' + x.id)));
-    state.exams.filter(x => match(x.title)).forEach(x => push(t('Exams'), 'exam', x.title, () => go('exams'), relDay(x.date)));
+    state.exams.filter(x => match(x.title)).forEach(x => push(t('Exams'), 'exam', x.title, () => { if (x.date < todayStr()) ui.exams.past = true; go('exams'); requestAnimationFrame(() => document.querySelector('[data-key="exam-' + CSS.escape(x.id) + '"]')?.scrollIntoView({ block: 'center' })); }, [t('Exam'), subjName(x.subjectId), fmtDate(x.date, 'short')].filter(Boolean).join(' · ')));
     state.projects.filter(x => match(x.title)).forEach(x => push(t('Projects'), 'folder', x.title, () => go('tasks/project/' + x.id)));
-    state.cards.filter(x => match(x.front) || match(x.back)).forEach(x => push(t('Flashcards'), 'cards', x.front, () => go('cards/' + x.deckId), x.back.slice(0, 40)));
+    state.decks.filter(x => match(x.name)).forEach(x => push(t('Decks'), 'cards', x.name, () => go('cards/' + x.id), [t('Deck'), subjName(x.subjectId)].filter(Boolean).join(' · ')));
+    state.cards.filter(x => match(x.front) || match(x.back)).forEach(x => push(t('Flashcards'), 'cards', x.front, () => go('cards/' + x.deckId), [t('Flashcard'), byId(state.decks, x.deckId)?.name, x.back.slice(0, 40)].filter(Boolean).join(' · ')));
     state.tasks.filter(x => x.status === 'done' && match(x.title)).forEach(x => push(t('Completed'), 'check', x.title, () => setUI(u => { u.taskOpen = x.id; })));
   }
   if (ql) {
@@ -227,7 +324,7 @@ function paletteItems(q) {
     };
     // Stable ties keep navigation first. Limit each group after ranking so exact hits survive.
     items.sort((a, b) => rank(a) - rank(b));
-    const limits = new Map([['Tasks', 6], ['Subjects', 4], ['Exams', 4], ['Projects', 4], ['Flashcards', 5], ['Completed', 3]]);
+    const limits = new Map([['Tasks', 6], ['Subjects', 4], ['Exams', 4], ['Projects', 4], ['Flashcards', 5], ['Decks', 4], ['Completed', 3]]);
     const counts = new Map();
     const matches = items.filter(item => {
       const count = (counts.get(item.group) || 0) + 1;
@@ -258,7 +355,7 @@ function openPalette() {
         list.innerHTML = items.map((it, i) => {
           const head = it.group !== group ? `<div class="palette-group">${esc(it.group)}</div>` : '';
           group = it.group;
-          return head + html`<button type="button" class="palette-item ${i === sel ? 'sel' : ''}" data-i="${i}">${icon(it.ic, 17)}<span class="trunc">${it.label}</span>${it.hint ? html`<small>${it.hint}</small>` : ''}</button>`;
+          return head + html`<button type="button" class="palette-item ${i === sel ? 'sel' : ''}" data-i="${i}">${icon(it.ic, 17)}<span class="pal-copy"><span class="trunc">${it.label}</span>${it.hint ? html`<small>${it.hint}</small>` : ''}</span></button>`;
         }).join('') || `<div class="empty" style="padding:28px"><p>${esc(t('No matches'))}</p></div>`;
         const s = list.querySelector('.sel'); if (s) s.scrollIntoView({ block: 'nearest' });
       };
@@ -336,6 +433,7 @@ function boot() {
   if ('scrollRestoration' in history) history.scrollRestoration = 'manual';   // each screen opens at its own start (the Diary jumps to today)
   if (SANDBOX && /[?&]fresh\b/.test(location.search)) { localStorage.removeItem(STORE_KEY); localStorage.removeItem(BACKUP_KEY); }
   loadState();
+  loadReadingPlaces();
   /* index.html?demo opens straight into the sample workspace (nothing is saved until you change something) */
   if (!state.profile.onboarded && /[?&]demo\b/.test(location.search)) {
     const th = location.search.match(/[?&]theme=(light|dark)/);

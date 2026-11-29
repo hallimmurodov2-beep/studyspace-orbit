@@ -31,11 +31,19 @@ function diaryDay(date) {
   const d = diaryDayData(date), today = todayStr();
   const tasks = [...d.rows.flatMap(r => r.hw), ...d.other], done = tasks.filter(x => x.status === 'done').length;
   const adding = (subjectId) => ui.diary.add === date + '|' + subjectId;
-  const hwCell = (subjectId, list, canAdd) => html`<div class="dy-hw ${list.length ? 'has' : ''}">
-    ${list.map(diaryTask)}
-    ${adding(subjectId) ? html`<form class="dy-form" data-submit="diary-hw" data-keydown="diary-hw-key" data-subject="${subjectId}" data-due="${date}"><input name="q" autocomplete="off" placeholder="${t('Homework… e.g. “p. 54 ex. 3–7”')}"></form>`
-      : canAdd ? html`<button class="dy-add ${list.length ? '' : 'wide'}" data-act="diary-add" data-subject="${subjectId}" data-date="${date}" aria-label="${t('Add homework')}">${icon('plus', 13)}</button>` : ''}
-  </div>`;
+  const hwCell = (subjectId, list, canAdd, lessonId = '') => {
+    const next = lessonId && nextLessonDate(subjectId, date);
+    const assigned = lessonId ? state.tasks.filter(x => x.assignedOn === date && x.assignedLessonId === lessonId && x.due !== date) : [];
+    return html`<div class="dy-hw ${list.length ? 'has' : ''}">
+      ${list.map(diaryTask)}
+      ${assigned.map(x => html`<div class="dy-assigned">${diaryTask(x)}<small>${x.due ? t('Due {d}', {d:fmtDate(x.due,'short')}) : t('No due date')}</small></div>`)}
+      ${adding(subjectId) && canAdd ? html`<form class="dy-form" data-keep data-key="hw-${date}-${lessonId}" data-submit="diary-hw" data-keydown="diary-hw-key" data-subject="${subjectId}" data-date="${date}" data-lesson="${lessonId}" data-default-due="${next || date}">
+        <input name="q" data-input="diary-parse-date" aria-label="${t('Homework')}" required autocomplete="off" placeholder="${t('Homework…')}">
+        <label>${next ? t('Next {name} class · {date}', {name:subjName(subjectId), date:fmtDate(next,'short')}) : t('Due date')}<input type="date" required aria-label="${t('Due date')}" name="due" value="${next || date}"></label>
+        <div class="row"><button class="btn sm primary">${t('Save')}</button><button type="button" class="btn sm ghost" data-act="diary-cancel">${t('Cancel')}</button></div></form>`
+        : canAdd ? html`<button class="dy-add ${list.length ? '' : 'wide'}" data-act="diary-add" data-subject="${subjectId}" data-date="${date}" aria-label="${t('Add homework')}">${icon('plus', 13)}</button>` : ''}
+    </div>`;
+  };
   return html`<section class="card dy-day ${date === today ? 'today' : ''} ${date < today ? 'past' : ''} ${d.off ? 'off' : ''}" data-key="dy-${date}" data-date="${date}">
     <header class="dy-head">
       <b>${wdName(dow(date), 'long')}</b><span class="muted num">${fmtDate(date, 'short')}</span>
@@ -48,8 +56,8 @@ function diaryDay(date) {
     ${d.rows.length ? d.rows.map((r, i) => { const l = r.lesson, s = subjectOf(l.subjectId); return html`
       <div class="dy-row" style="--c:${s ? s.color : 'var(--accent)'}" data-key="dyr-${date}-${l.id}">
         <span class="dy-n num">${i + 1}</span>
-        <button class="dy-subj" data-act="open-class" data-id="${l.id}" data-date="${date}" title="${l.start}–${l.end}${l.room ? ' · ' + l.room : ''}"><span class="trunc">${s ? s.name : t('Class')}</span><small class="num">${l.was ? html`<i class="dy-swap" title="${t('instead of {name}', { name: subjName(l.was) })}">${icon('swap', 10)}</i>` : ''}${l.start}</small></button>
-        ${hwCell(l.subjectId, r.hw, r.first)}
+        <button class="dy-subj" data-act="open-class" data-id="${l.id}" data-date="${date}" title="${l.start}–${l.end}${l.room ? ' · ' + l.room : ''}">${s ? subjectLabel(s.id) : t('Class')}<small class="num">${l.was ? html`<i class="dy-swap" title="${t('instead of {name}', { name: subjName(l.was) })}">${icon('swap', 10)}</i>` : ''}${l.start}</small></button>
+        ${hwCell(l.subjectId, r.hw, r.first, l.id)}
         <div class="dy-mark">${r.marks.map(diaryMark)}${r.first && !r.marks.length && date <= today ? html`<button class="dy-add" data-act="diary-grade" data-subject="${l.subjectId}" data-date="${date}" aria-label="${t('Add grade')}">${icon('plus', 13)}</button>` : ''}</div>
       </div>`; }) : d.off ? html`<div class="dy-empty off">${icon('sun', 15)}<span><b>${t('No school')}</b>${d.off.name ? html` · ${d.off.name}` : ''}</span></div>` : html`<div class="dy-empty">${t('No classes')}</div>`}
     ${d.cancelled.length ? html`<div class="dy-cancelled" data-key="dyc-${date}"><span class="trunc">${t('Cancelled: {list}', { list: d.cancelled.map(l => subjName(l.subjectId) || t('Class')).join(', ') })}</span><button class="linkbtn no-print" data-act="diary-restore" data-date="${date}">${t('Restore')}</button></div>` : ''}
@@ -141,13 +149,23 @@ ACT['diary-add'] = el => {
   setUI(u => { u.diary.add = el.dataset.date + '|' + el.dataset.subject; });
   setTimeout(() => { const i = $('.dy-form input'); if (i) i.focus(); }, 30);
 };
+ON.input['diary-parse-date'] = input => {
+  const form = input.form, parsed = parseQuick(input.value).due || '';
+  if (parsed !== (form.dataset.parsedDue || '')) {
+    form.elements.due.value = parsed || form.dataset.defaultDue;
+    form.dataset.parsedDue = parsed;
+  }
+};
+ACT['diary-cancel'] = () => setUI(u => { u.diary.add = ''; });
 ACT['diary-grade'] = el => openGradeModal(null, { subjectId: el.dataset.subject, date: el.dataset.date });
 ON.submit['diary-hw'] = (form, e) => {
   e.preventDefault();
   const p = parseQuick(form.querySelector('input').value);
   if (!p.title) { setUI(u => { u.diary.add = ''; }); return; }
+  const due = form.elements.due.value;
+  if (!isYmd(due)) return;
   ui.diary.add = '';
-  commit(s => { s.tasks.push(newTask({ title: p.title, subjectId: form.dataset.subject || p.subjectId || '', due: p.due || form.dataset.due, est: p.est, priority: p.priority, repeat: p.repeat })); });
+  commit(s => { s.tasks.push(newTask({ title: p.title, subjectId: form.dataset.subject || p.subjectId || '', due, assignedOn: form.dataset.date, assignedLessonId: form.dataset.lesson, est: p.est, priority: p.priority, repeat: p.repeat })); });
   toastUndo(t('Homework added'));
 };
 ON.keydown['diary-hw-key'] = (form, e) => { if (e.key === 'Escape') { e.stopPropagation(); setUI(u => { u.diary.add = ''; }); } };

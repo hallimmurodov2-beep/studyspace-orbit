@@ -143,7 +143,7 @@ const Sync = (() => {
     state.timer = tm; state.meta = mt;
     undoStack.length = 0;                                   // an older snapshot would silently undo the other device's work
     applySettings();
-    try { localStorage.setItem(STORE_KEY, JSON.stringify(state)); } catch (e) { /* storage full: the next save reports it */ }
+    try { localStorage.setItem(STORE_KEY, JSON.stringify(state)); storageOK = true; localSaved = true; } catch (e) { storageOK = false; }
     _renderHook();
   }
 
@@ -168,7 +168,8 @@ const Sync = (() => {
       if (remote && base && sameJSON(mine, base)) break;
       const res = await transport.push(id, rev, await seal(key, { doc: mine, at: state.updatedAt || Date.now() }));
       if (res.ok) { rev = res.rev; base = mine; break; }
-      await takeTheirs(res.data, res.rev);                                                                  // someone was faster: merge and try again
+      await takeTheirs(res.data, res.rev);
+      if (i === 3) throw new Error(t('Another device is still updating. Try syncing again.'));                                                                  // someone was faster: merge and try again
     }
     live();
     await saveBase(base);
@@ -222,7 +223,8 @@ const Sync = (() => {
     if (!available) return;
     if (meta()) { status = 'busy'; run(); }
     document.addEventListener('visibilitychange', () => { if (!document.hidden) schedule(300); });
-    addEventListener('online', () => schedule(300));
+    addEventListener('offline', repaint);
+    addEventListener('online', () => { repaint(); schedule(300); });
     setInterval(() => { if (!document.hidden && meta()) run(); }, 45000);
   }
 
@@ -237,12 +239,15 @@ const Sync = (() => {
 /* ── interface: a row in Settings → Your data, and a way in from the welcome screen ── */
 function syncRow() {
   if (!Sync.available) return '';
-  if (!Sync.on) return html`<div class="set-row fb-row"><div class="grow"><div class="h3">${t('Sync between your devices')}</div><div class="small muted">${t('Keeps this workspace the same on your phone and your computer. It is encrypted on your device before it leaves, and only devices that know your sync code can read it.')} <button class="linkbtn" data-act="sync-join">${t('I have a code from another device')}</button></div></div>
+  const localStatus = !storageOK ? t('Local save failed · export a backup') : _saveTimer ? t('Saving on this device…') : localSaved ? t('Saved on this device') : t('No local changes yet');
+  if (!Sync.on) return html`<div class="set-row fb-row"><div class="grow"><div class="h3">${t('Sync between your devices')}</div><div class="sync-local">${localStatus}</div><div class="small muted">${t('Keeps this workspace the same on your phone and your computer. It is encrypted on your device before it leaves, and only devices that know your sync code can read it.')} <button class="linkbtn" data-act="sync-join">${t('I have a code from another device')}</button></div></div>
     <div class="set-ctl"><button class="btn primary" data-act="sync-start">${icon('swap', 15)}${t('Turn on sync')}</button></div></div>`;
   const st = Sync.status, at = Sync.syncedAt;
-  const head = st === 'error' ? html`<span class="fb-dot bad"></span>${t('Sync is not getting through')}` : st === 'offline' ? html`<span class="fb-dot warn"></span>${t('Offline — changes will sync later')}` : html`<span class="fb-dot ok"></span>${st === 'busy' ? t('Syncing…') : t('Sync is on')}`;
-  const sub = st === 'error' ? t('Your changes are safe on this device and will be sent when it works again. ({m})', { m: Sync.error || t('no answer') }) : at ? t('Last synced {d}. To add a device, open the app there and enter this code:', { d: fmtStamp(at) }) : t('To add a device, open the app there and enter this code:');
-  return html`<div class="set-row fb-row sync-row"><div class="grow"><div class="h3 fb-head">${head}</div><div class="small muted">${sub}</div>
+  const offline = navigator.onLine === false || st === 'offline';
+  const label = offline ? t('Waiting for connection') : st === 'error' ? t('Sync needs attention') : st === 'busy' ? t('Syncing…') : t('Sync is on');
+  const head = html`<span class="fb-dot ${offline ? 'warn' : st === 'error' ? 'bad' : 'ok'}"></span>${label}`;
+  const sub = offline ? t('Sync resumes when this device reconnects.') : st === 'error' ? Sync.error || t('Try syncing again.') : t('Enter this code on another device to connect it.');
+  return html`<div class="set-row fb-row sync-row"><div class="grow"><div class="h3 fb-head" role="status">${head}</div><div class="sync-local">${localStatus}${at ? html` · ${t('Last synced {d}', {d: fmtStamp(at)})}` : ''}</div><div class="small muted">${sub}</div>
       <div class="sync-code"><code class="num" id="sync-code">${ui.settings.showCode ? Sync.showCode(Sync.code) : '•••••-•••••-•••••-•••••'}</code><button class="btn sm ghost" data-act="sync-show">${ui.settings.showCode ? t('Hide') : t('Show')}</button><button class="btn sm ghost" data-act="sync-copy">${t('Copy')}</button></div>
       <div class="tiny faint">${t('Anyone with this code can read and change your workspace — treat it like a password.')}</div></div>
     <div class="set-ctl row wrap"><button class="btn" data-act="sync-now">${t('Sync now')}</button><button class="btn" data-act="sync-stop">${t('Turn off')}</button></div></div>`;

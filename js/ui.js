@@ -56,6 +56,7 @@ function closeModal(entry) {
   entry.el.remove();
   if (!modalStack.length) document.body.style.overflow = '';
   if (entry.onClose) entry.onClose();
+  if (typeof detailOrigin !== 'undefined' && detailOrigin) requestRender();
   if (entry.prevFocus && entry.prevFocus.isConnected) try { entry.prevFocus.focus({ preventScroll: true }); } catch (e) {}
 }
 function closeAllModals() { while (modalStack.length) closeModal(); }
@@ -110,9 +111,14 @@ function ring(pct, size = 64, stroke = 7, color = 'var(--accent)', label = '') {
 }
 
 /* ── small render helpers ── */
+function subjectLabel(id) {
+  const s = subjectOf(id);
+  if (!s) return '';
+  return html`<span class="subject-label" style="--c:${s.color}" title="${s.name}">${icon(s.icon || 'book', 14)}<span class="trunc">${s.shortName || s.name}</span></span>`;
+}
 function subjChip(id, cls = '') {
   const s = subjectOf(id); if (!s) return '';
-  return html`<span class="chip subj ${cls}" style="--c:${s.color}"><i class="dot"></i><span class="trunc">${s.name}</span></span>`;
+  return html`<span class="chip subj ${cls}" style="--c:${s.color}">${subjectLabel(id)}</span>`;
 }
 function subjGlyph(id, cls = '') {
   const s = subjectOf(id);

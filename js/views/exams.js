@@ -150,11 +150,17 @@ function openRevisionPlan(exam, refreshed = false, unchecked = new Set()) {
     title: t('Revision plan'), cls: 'revision-preview',
     body: html`<h3 class="h3">${exam.title}</h3><p class="small muted">${fmtDate(exam.date, 'long')}${exam.time ? ' · ' + exam.time : ''}</p>
       ${refreshed ? html`<p class="plan-notice" role="status">${t('Your plan changed. Review the new dates before applying.')}</p>` : ''}
-      ${changes.length ? html`<p class="small">${t('Choose the changes to apply. Clear a date change to keep the current due date.')}</p>
-        <div class="revision-choices">${changes.map((change, i) => html`<label class="revision-choice">
-          <input type="checkbox" name="change" value="${i}" ${unchecked.has(JSON.stringify(change)) ? '' : raw('checked')}>
-          <span><strong>${change.title}</strong><small>${change.taskId ? t('Change due date from {old} to {next}', { old: change.from ? fmtDate(change.from, 'full') : t('No date'), next: fmtDate(change.due, 'full') }) : t('Add task · due {d}', { d: fmtDate(change.due, 'full') })}</small></span>
-        </label>`)}</div>` : html`<p class="small">${t('Your revision tasks are up to date.')}</p>`}
+      ${changes.length ? [false, true].map(moving => {
+        const rows = changes.flatMap((change, i) => {
+          if (!!change.taskId !== moving) return [];
+          const skipped = unchecked.has(JSON.stringify(change));
+          return html`<label class="revision-choice">
+            <input type="checkbox" name="${moving ? 'keep' : 'change'}" value="${i}" ${(moving ? skipped : !skipped) ? raw('checked') : ''}>
+            <span><strong>${change.title}</strong><small>${moving ? t('{old} → {next}', {old: change.from ? fmtDate(change.from,'full') : t('No date'), next:fmtDate(change.due,'full')}) : t('Due {d}', {d:fmtDate(change.due,'full')})}</small>
+            ${moving ? html`<small>${t('Keep current date')}</small>` : ''}</span></label>`;
+        });
+        return rows.length ? html`<section><h3 class="revision-heading">${t(moving ? 'Date changes' : 'New tasks')}</h3><div class="revision-choices">${rows}</div></section>` : '';
+      }) : html`<p class="small">${t('Your revision tasks are up to date.')}</p>`}
       ${lateBlocks.length ? html`<section class="revision-bookings"><h3 class="h3">${t('Study blocks to move')}</h3>
         <p class="small muted">${t('These bookings extend past the exam. You can move them in Calendar.')}</p>
         ${lateBlocks.map(block => html`<div><b>${block.title}</b><span class="small muted">${fmtDate(block.date, 'full')} · ${block.start}–${block.end}</span>
@@ -174,7 +180,10 @@ function openRevisionPlan(exam, refreshed = false, unchecked = new Set()) {
     onSubmit: (_, form, submitter) => {
       const live = byId(state.exams, exam.id);
       if (!live || live.date < todayStr()) { toast(t('This exam is no longer upcoming.')); return; }
-      const selected = new Set(new FormData(form).getAll('change').map(Number));
+      const values = new FormData(form);
+      const keptDates = new Set(values.getAll('keep').map(Number));
+      const selected = new Set(values.getAll('change').map(Number));
+      changes.forEach((change, i) => { if (change.taskId && !keptDates.has(i)) selected.add(i); });
       if (JSON.stringify(buildRevisionPlan(live)) !== JSON.stringify(plan)) {
         closeModal(entry);
         const kept = changes.flatMap((change, i) => selected.has(i) ? [] : [JSON.stringify(change)]);

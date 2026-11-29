@@ -30,9 +30,12 @@ function calColumn(date) {
     ${items.map(a => {
       const top = px(a.s), height = Math.max(18, px(a.e) - top - 2);
       const past = date < todayStr() || (isToday && a.e <= now);
-      return html`<div class="cal-ev ${a.kind} ${a.done ? 'done' : ''} ${past ? 'past' : ''} ${height < 34 ? 'tiny-ev' : ''}" data-key="ev-${a.id}" data-id="${a.id}" data-kind="${a.kind}" data-act="${a.kind === 'event' ? 'edit-event' : 'edit-lesson'}"
+      const subject = subjectOf(a.subjectId);
+      const caption = subject && a.kind === 'event' ? (subject.shortName || subject.name) + ' · ' + a.title : a.title;
+      return html`<div title="${caption} · ${a.start}–${a.end}" class="cal-ev ${a.kind} ${a.done ? 'done' : ''} ${past ? 'past' : ''} ${height < 34 ? 'tiny-ev' : ''}" data-key="ev-${a.id}" data-id="${a.id}" data-kind="${a.kind}" data-act="${a.kind === 'event' ? 'edit-event' : 'edit-lesson'}"
         style="top:${top}px;height:${height}px;left:calc(${(a.col / a.cols * 100).toFixed(2)}% + 2px);width:calc(${(100 / a.cols).toFixed(2)}% - 4px);--c:${a.subjectId ? subjColor(a.subjectId) : 'var(--accent)'}">
-        <b>${a.title}</b><span class="num">${a.start}–${a.end}${a.room ? ` · ${a.room}` : ''}</span>
+        <b>${subject && a.kind === 'lesson' ? subjectLabel(subject.id) : html`${subject ? icon(subject.icon || 'book', 13) : ''} ${a.title}`}</b>
+        <span class="num">${a.start}–${a.end}${a.room ? ` · ${a.room}` : ''}${subject && a.kind === 'event' ? ' · ' + (subject.shortName || subject.name) : ''}</span>
         ${a.kind === 'event' ? html`<i class="cal-resize"></i>` : ''}
       </div>`; })}
     ${isToday && now > h0 && now < h1 ? html`<div class="cal-now" style="top:${px(now)}px"></div>` : ''}
@@ -44,7 +47,7 @@ function calAllDay(date) {
   const due = sortTasks(state.tasks.filter(x => x.due === date)), off = dayOff(date);
   if (!exams.length && !due.length && !off) return html`<div class="cal-all"></div>`;
   const expanded = ui.cal.expandedDue.has(date);
-  const pill = x => html`<button class="cal-pill ${x.status === 'done' ? 'done' : ''}" data-key="due-${x.id}" data-act="open-task" data-id="${x.id}" title="${x.title}" style="--c:${subjColor(x.subjectId)}"><i class="dot"></i><span class="trunc">${x.title}</span></button>`;
+  const pill = x => html`<button class="cal-pill ${x.status === 'done' ? 'done' : ''}" data-key="due-${x.id}" data-act="open-task" data-id="${x.id}" title="${[subjName(x.subjectId), x.title].filter(Boolean).join(' · ')}" style="--c:${subjColor(x.subjectId)}">${icon(subjectOf(x.subjectId)?.icon || 'tasks', 12)}<span class="trunc">${x.title}</span></button>`;
   return html`<div class="cal-all">
     ${off ? html`<span class="cal-pill off" title="${off.name || t('No school')}">${icon('sun', 12)}<span class="trunc">${off.name || t('No school')}</span></span>` : ''}
     ${exams.map(e => html`<a class="cal-pill exam" href="#/exams" style="--c:${subjColor(e.subjectId)}">${icon('exam', 12)}<span class="trunc">${e.title}</span></a>`)}
@@ -553,7 +556,11 @@ function openAutoPlan(plan = computePlan(), refreshed = false) {
       <summary>${t('Still to schedule')} <span class="num">${fmtDur(sum(plan.remaining, x => x.minutes))} · ${nt(plan.remaining.length, 'task', 'tasks')}</span></summary>
       <ul>${plan.remaining.map(x => {
         const dates = [x.planned && t('Planned for {d}', { d: fmtDate(x.planned, 'short') }), x.due && t('Due {d}', { d: fmtDate(x.due, 'short') })].filter(Boolean);
-        return html`<li><div class="grow">${x.title}${dates.length ? html`<div class="tiny muted">${dates.join(' · ')}</div>` : ''}</div><b class="num">${fmtDur(x.minutes)}</b></li>`;
+        const allocated = sum(plan.proposals.filter(p => p.taskId === x.taskId), p => p.end - p.start);
+        const reason = x.planned && x.due && x.planned > x.due ? t('The planned day is after the deadline.') :
+          t('{fit} fits in the available study windows {when}.', {fit:fmtDur(allocated), when:x.planned ? t('on the planned day') : x.due && x.due >= todayStr() ? t('before the deadline') : t('this week')});
+        return html`<li><div class="grow">${x.title}<div class="tiny muted">${dates.join(' · ')}</div><div class="small muted">${reason}</div>
+          <button type="button" class="btn sm" data-adjust="${x.taskId}">${t('Adjust task')}</button></div><b class="num">${fmtDur(x.minutes)}</b></li>`;
       })}</ul></details>` : ''}
     ${total ? html`<div class="plan-list">${[...byDay.entries()].map(([date, blocks]) => html`
       <div class="plan-day">
@@ -568,6 +575,28 @@ function openAutoPlan(plan = computePlan(), refreshed = false) {
   const entry = openModal({
     title: t('Auto-plan the next 7 days'), cls: 'wide', body,
     foot: changes ? html`<button type="button" class="btn ghost" data-close>${t('Cancel')}</button><button class="btn primary" data-plan-apply>${icon('check', 15)}${additions.length ? t('Apply plan') : t('Remove unused blocks')}</button>` : html`<button type="button" class="btn" data-close>${t('Close')}</button>`,
+    onMount: (scrim, preview) => scrim.addEventListener('click', e => {
+      const button = e.target.closest('[data-adjust]');
+      if (!button) return;
+      const task = byId(state.tasks, button.dataset.adjust); if (!task) return;
+      const initial = { est: String(task.est || 30), planned: task.planned || '', due: task.due || '' };
+      openModal({ title: task.title, body: html`
+        <label class="field">${t('Estimate in minutes')}<input class="input" name="est" type="number" min="1" max="600" value="${task.est || 30}"></label>
+        <label class="field">${t('Do it on')}<input class="input" name="planned" type="date" value="${task.planned || ''}"></label>
+        <label class="field">${t('Due date')}<input class="input" name="due" type="date" value="${task.due || ''}"></label>`,
+        foot: html`<button type="button" class="btn ghost" data-close>${t('Cancel')}</button><button class="btn primary">${t('Update preview')}</button>`,
+        onSubmit: (d, form) => {
+          if (!form.reportValidity() || !Number.isInteger(+d.est) || +d.est < 1) return false;
+          const live = byId(state.tasks, task.id);
+          if (live && Object.keys(initial).some(key => d[key] !== initial[key])) commit(() => {
+            if (d.est !== initial.est) live.est = +d.est;
+            if (d.planned !== initial.planned) live.planned = d.planned;
+            if (d.due !== initial.due) setTaskField(live, 'due', d.due);
+          });
+          closeModal(); closeModal(preview); openAutoPlan(); return false;
+        },
+      });
+    }),
     onSubmit: () => {
       if (!changes) return;
       const current = computePlan();

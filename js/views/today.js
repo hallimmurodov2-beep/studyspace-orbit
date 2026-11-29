@@ -59,7 +59,7 @@ function todaySlot(agenda, clock = new Date()) {
   return { now, cur, next, available, minutes: Math.min(state.settings.focusMin, available), tooShort: available < (cur ? 1 : 5) };
 }
 
-function nowPanel(agenda, { now, cur, next, available }) {
+function nowPanel(agenda, { now, cur, next, available }, taskCount = 0) {
   if (cur) {
     const left = toMin(cur.end) - now, total = toMin(cur.end) - toMin(cur.start);
     return html`<div class="now">
@@ -80,8 +80,8 @@ function nowPanel(agenda, { now, cur, next, available }) {
   }
   return html`<div class="now">
     <div class="eyebrow">${agenda.length ? t('Schedule done for today') : t('Nothing on the calendar')}</div>
-    <div class="now-title">${agenda.length ? t('The rest of the day is yours') : t('A wide-open day')}</div>
-    <div class="small muted">${t('Pick one thing and give it a focused block.')}</div>
+    <div class="now-title">${taskCount ? nt(taskCount, 'open task for today', 'open tasks for today') : agenda.length ? t('The rest of the day is yours') : t('A wide-open day')}</div>
+    <div class="small muted">${taskCount ? '' : t('Your schedule is clear.')}</div>
   </div>`;
 }
 
@@ -91,7 +91,8 @@ function upNext({ cur, tooShort, minutes }, tasks) {
     const label = state.timer.status === 'paused' ? t('Paused') : Timer.isFocus() ? t('In focus') : t('On a break');
     return html`<div class="upnext live">
       <div class="grow"><div class="eyebrow">${label}</div><div class="h3 trunc">${Timer.isFocus() ? (tk ? tk.title : t('Open focus')) : t('Break timer')}</div></div>
-      <button class="btn primary" data-act="go" data-to="focus" aria-label="${t('Return to timer')}">${icon('timer', 16)}<span data-clock class="num">${Timer.clock()}</span></button>
+      ${state.timer.status === 'paused' ? html`<button class="btn primary" data-act="timer-toggle">${icon('play',14)}${t('Resume timer')}</button>` : ''}
+      <button class="btn ${state.timer.status === 'paused' ? 'soft' : 'primary'}" data-act="go" data-to="focus" aria-label="${t('Return to timer')}">${icon('timer', 16)}<span data-clock class="num">${Timer.clock()}</span></button>
     </div>`;
   }
   // The adjoining Now panel already shows the class action or the imminent commitment.
@@ -104,10 +105,10 @@ function upNext({ cur, tooShort, minutes }, tasks) {
   </div>`;
   const why = task === linked ? t('Scheduled now') : isOverdue(task) ? t('Overdue') : task.due === todayStr() ? t('Due today') : task.due ? t('Due {d}', { d: relDay(task.due).toLowerCase() }) : task.priority === 3 ? t('High priority') : t('Good one to start');
   return html`<div class="upnext stack">
-    <div data-act="open-task" data-id="${task.id}" style="cursor:pointer;min-width:0">
+    <button class="upnext-open" data-act="open-task" data-id="${task.id}">
       <div class="eyebrow">${t('Up next')} · <span style="color:${isOverdue(task) ? 'var(--danger)' : 'var(--accent)'}">${why}</span></div>
-      <div class="h3 upnext-title">${task.title}</div>
-    </div>
+      <span class="h3 upnext-title">${task.title}</span>
+    </button>
     <div class="row" style="gap:6px">${subjChip(task.subjectId)}${task.est ? html`<span class="chip">${icon('clock', 12)}${fmtDur(task.est)}</span>` : ''}<span class="grow"></span>
       <button class="btn primary" data-act="today-focus" data-block="${task === linked ? cur.id : ''}" data-id="${task.id}" data-minutes="${minutes}">${icon('play', 14)}${t('Focus {n} min', { n: minutes })}</button></div>
   </div>`;
@@ -123,7 +124,7 @@ function agendaList(agenda, date) {
     return html`<div class="agenda-item ${live ? 'live' : ''} ${past ? 'past' : ''}" style="--c:${a.subjectId ? subjColor(a.subjectId) : 'var(--accent)'}" data-act="${a.kind === 'event' ? 'edit-event' : 'open-class'}" data-id="${a.id}" data-date="${date}">
       <div class="agenda-time num"><b>${a.start}</b><span>${a.end}</span></div>
       <i class="agenda-bar"></i>
-      <div class="grow"><div class="trunc" style="font-weight:600">${a.title}</div><div class="tiny faint">${a.kind === 'lesson' ? t('Class') : t('Study block')}${a.room ? ` · ${a.room}` : ''}</div></div>
+      <div class="grow"><div class="trunc" style="font-weight:600">${a.kind === 'lesson' && subjectOf(a.subjectId) ? subjectLabel(a.subjectId) : a.title}</div><div class="tiny faint">${a.kind === 'lesson' ? t('Class') : t('Study block')}${a.room ? ` · ${a.room}` : ''}</div></div>
       ${hw.length ? html`<span class="chip ${hwOpen ? 'warn' : 'ok'}" title="${t('Homework for this class')}">${icon(hwOpen ? 'book' : 'check', 12)}${hwOpen ? hwOpen : hw.length}</span>` : ''}
       ${live ? html`<span class="chip accent">${t('now')}</span>` : ''}
     </div>`;
@@ -156,13 +157,14 @@ ACT['goal-open'] = el => { ui.grades.term = ''; ui.grades.open = el.dataset.id; 
 function backupBanner() {
   if (!backupDue()) return '';
   const last = state.meta.lastExport;
-  return html`<div class="banner" data-key="backup-banner">
+  return html`<details class="backup-reminder" data-key="backup-banner" ${ui.backupExpanded ? raw('open') : ''}><summary data-act="backup-expand">${icon('download', 15)}${t('Time for a backup')}</summary><div class="banner">
     <span class="glyph" style="--c:var(--warn)">${icon('download', 17)}</span>
     <div class="grow"><b>${t('Time for a backup')}</b><div class="small muted">${t('Everything you write lives only in this browser.')} ${last ? t('Last copy: {d}.', { d: fmtDate(ymd(new Date(last)), 'short') }) : t('You have not saved a copy yet.')}</div></div>
     <button class="btn sm ghost" data-act="backup-later">${t('Later')}</button>
     <button class="btn sm primary" data-act="export">${icon('download', 14)}${t('Download')}</button>
-  </div>`;
+  </div></details>`;
 }
+ACT['backup-expand'] = (_, e) => { e.preventDefault(); setUI(u => { u.backupExpanded = !u.backupExpanded; }); };
 ACT['backup-later'] = () => commit(s => { s.meta.backupSnooze = Date.now() + 7 * DAY; }, { noUndo: true });
 
 ACT['expand-plate'] = () => setUI(u => {
@@ -208,7 +210,7 @@ VIEWS.today = {
         <section class="card orbit-card">
           ${dayOrbit(today)}
           <div class="orbit-side">
-            ${nowPanel(agenda, slot)}
+            ${nowPanel(agenda, slot, tasks.length)}
             ${upNext(slot, tasks.filter(x => dueOrPlannedToday(x, today)))}
           </div>
         </section>
@@ -231,7 +233,7 @@ VIEWS.today = {
             const d = diffDays(e.date, today), r = examReadiness(e);
             return html`<a class="row" href="#/exams" style="gap:12px">
               <div class="countdown ${d <= 3 ? 'hot' : ''}" style="--c:${subjColor(e.subjectId)}"><b class="num">${d}</b><span>${tn(d, 'day', 'days')}</span></div>
-              <div class="grow"><div class="trunc" style="font-weight:600">${e.title}</div><div class="tiny faint">${subjName(e.subjectId)} · ${fmtDate(e.date, 'short')}</div>
+              <div class="grow"><div class="trunc" style="font-weight:600">${e.title}</div><div class="tiny faint">${subjectLabel(e.subjectId)} · ${fmtDate(e.date, 'short')}</div>
               ${r != null ? html`<div class="bar" style="margin-top:6px;--c:${subjColor(e.subjectId)}"><i style="width:${r}%"></i></div>` : ''}</div>
               ${r != null ? html`<span class="small num muted">${r}%</span>` : ''}
             </a>`; })}</div>

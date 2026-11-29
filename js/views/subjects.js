@@ -91,6 +91,7 @@ function openSubjectModal(subject) {
     title: subject ? t('Edit subject') : t('New subject'),
     body: html`
       <label class="field"><span>${t('Name')}</span><input class="input" name="name" value="${s.name}" required placeholder="${t('e.g. Physics')}" autofocus></label>
+      <label class="field"><span>${t('Short name (optional)')}</span><input class="input" name="shortName" maxlength="24" value="${s.shortName || ''}" placeholder="${t('e.g. Physics')}"></label>
       <div class="field"><span>${t('Colour')}</span><div class="swatches">${PALETTE.map(c => html`<button type="button" class="swatch ${c === s.color ? 'on' : ''}" style="--c:${c}" data-color="${c}" aria-label="${c}"></button>`)}</div><input type="hidden" name="color" value="${s.color}"></div>
       <div class="field"><span>${t('Icon')}</span><div class="iconpick">${SUBJECT_ICONS.map(i => html`<button type="button" class="${i === (s.icon || 'book') ? 'on' : ''}" data-icon="${i}">${icon(i, 17)}</button>`)}</div><input type="hidden" name="icon" value="${s.icon || 'book'}"></div>
       <div class="form-grid">
@@ -107,7 +108,7 @@ function openSubjectModal(subject) {
     },
     onSubmit: d => {
       if (!d.name.trim()) return false;
-      const data = { name: d.name.trim().slice(0, 60), color: /^#[0-9a-f]{6}$/i.test(d.color) ? d.color : PALETTE[0], icon: ICONS[d.icon] ? d.icon : 'book', teacher: d.teacher.trim(), room: d.room.trim() };
+      const data = { name: d.name.trim().slice(0, 60), shortName: d.shortName.trim().slice(0, 24), color: /^#[0-9a-f]{6}$/i.test(d.color) ? d.color : PALETTE[0], icon: ICONS[d.icon] ? d.icon : 'book', teacher: d.teacher.trim(), room: d.room.trim() };
       if (subject) commit(s2 => { Object.assign(byId(s2.subjects, subject.id), data); });
       else commit(s2 => { s2.subjects.push({ id: uid(), ...data }); });
     },
