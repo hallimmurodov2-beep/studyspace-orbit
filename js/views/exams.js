@@ -17,22 +17,22 @@ function examCard(e) {
         ${e.notes ? html`<div class="small faint" style="margin-top:4px;white-space:pre-wrap">${e.notes}</div>` : ''}
         ${r != null ? html`<div class="row" style="margin-top:10px;gap:10px"><div class="bar grow"><i style="width:${r}%"></i></div><span class="small num" style="font-weight:650">${r}%</span><span class="tiny faint hide-m">${t('ready')}</span></div>` : ''}
       </div>
-      <button class="btn icon sm ghost" data-act="exam-menu" data-id="${e.id}">${icon('more', 16)}</button>
+      <button class="btn icon sm ghost" data-act="exam-menu" data-id="${e.id}" aria-label="${t('More')}">${icon('more', 16)}</button>
     </div>
     <div class="exam-topics">
       <div class="eyebrow">${t('Topics')}${e.topics.length ? html` · <span style="letter-spacing:0;text-transform:none;font-weight:500">${t('tap the bars to rate your confidence')}</span>` : ''}</div>
       ${e.topics.map(tp => html`<div class="topic" data-key="tp-${tp.id}">
         <button class="conf c${tp.conf || 0}" data-act="topic-conf" data-id="${e.id}" data-t="${tp.id}" title="${t(CONF[tp.conf || 0])}"><i></i><i></i><i></i></button>
-        <input class="input bare" value="${tp.title}" data-change="topic-title" data-id="${e.id}" data-t="${tp.id}">
+        <input class="input bare" value="${tp.title}" data-change="topic-title" data-id="${e.id}" data-t="${tp.id}" aria-label="${t('Topic')}">
         <span class="tiny faint hide-m">${t(CONF[tp.conf || 0])}</span>
-        <button class="btn icon sm ghost" data-act="del-topic" data-id="${e.id}" data-t="${tp.id}">${icon('x', 13)}</button>
+        <button class="btn icon sm ghost" data-act="del-topic" data-id="${e.id}" data-t="${tp.id}" aria-label="${t('Remove topic')}">${icon('x', 13)}</button>
       </div>`)}
       <form class="topic" data-submit="add-topic" data-id="${e.id}">${icon('plus', 15, 'faint')}<input class="input bare" name="title" placeholder="${t('Add a topic to revise…')}" autocomplete="off"></form>
     </div>
     ${past ? html`<div class="exam-foot"><span class="small muted grow">${t('How did it go?')}</span><button class="btn sm soft" data-act="exam-result" data-id="${e.id}">${icon('star', 14)}${t('Record the result')}</button></div>`
       : html`<div class="exam-foot">
         <span class="small muted grow">${linked.length ? t('{a} revision tasks · {b} still open', { a: linked.length, b: openLinked }) : e.topics.length ? t('Turn the topics into a day-by-day revision plan.') : t('Add topics, then let Studyspace spread them out before the exam.')}</span>
-        ${e.topics.length ? html`<button class="btn sm ${linked.length ? '' : 'primary'}" data-act="exam-plan" data-id="${e.id}">${icon('sparkles', 14)}${linked.length ? t('Update plan') : t('Build revision plan')}</button>` : ''}
+        ${e.topics.length || linked.length ? html`<button class="btn sm ${linked.length ? '' : 'primary'}" data-act="exam-plan" data-id="${e.id}">${icon('sparkles', 14)}${linked.length ? t('Update plan') : t('Build revision plan')}</button>` : ''}
       </div>`}
   </section>`;
 }
@@ -83,34 +83,128 @@ function openExamModal(exam, pre = {}) {
   });
 }
 
-/* spread the weakest topics first, finish with a full review the day before */
-function buildRevisionPlan(exam) {
-  const today = todayStr(), D = diffDays(exam.date, today);
-  const existing = state.tasks.filter(x => x.examId === exam.id && isOpen(x));
-  const todo = exam.topics.filter(tp => (tp.conf || 0) < 3 && !existing.some(x => x.topicId === tp.id)).sort((a, b) => (a.conf || 0) - (b.conf || 0));
-  const lastDay = Math.max(0, D - 1);
-  const tasks = todo.map((tp, i) => newTask({
-    title: `${t('Revise')}: ${tp.title}`, subjectId: exam.subjectId, examId: exam.id, topicId: tp.id,
-    due: addDays(today, Math.min(lastDay, Math.round((i + 1) * lastDay / (todo.length + 1)))), est: 30, priority: (tp.conf || 0) === 0 ? 2 : 1,
-  }));
-  if (D >= 2 && !existing.some(x => x.topicId === 'review') && !state.tasks.some(x => x.examId === exam.id && x.topicId === 'review'))
-    tasks.push(newTask({ title: `${t('Full review')}: ${exam.title}`, subjectId: exam.subjectId, examId: exam.id, topicId: 'review', due: addDays(exam.date, -1), est: 45, priority: 3 }));
-  return tasks;
+/* A preview contains stable values only. Allocate task IDs when the student applies it. */
+function buildRevisionPlan(exam, today = todayStr()) {
+  const days = diffDays(exam.date, today);
+  const linked = state.tasks.filter(task => task.examId === exam.id);
+  const byTopic = groupBy(linked, task => task.topicId);
+  const linkedIds = new Set(linked.map(task => task.id));
+  const changes = [];
+  const lateBlocks = state.events.filter(block => !block.done && linkedIds.has(block.taskId) &&
+    (block.date > exam.date || (block.date === exam.date && exam.time && block.end > exam.time)))
+    .map(({ id, title, date, start, end, taskId }) => ({ id, title: title || byId(linked, taskId).title, date, start, end }))
+    .sort((a, b) => a.date.localeCompare(b.date) || a.start.localeCompare(b.start));
+
+  function propose(topicId, due, title, est, priority) {
+    const tasks = byTopic.get(topicId);
+    if (!tasks) {
+      changes.push({ topicId, due, title, est, priority });
+      return;
+    }
+    for (const task of tasks) {
+      if (isOpen(task) && task.due !== due && task.revisionExamDate !== exam.date)
+        changes.push({ topicId, taskId: task.id, title: task.title, from: task.due || '', due });
+    }
+  }
+  if (days >= 0) {
+    const topics = exam.topics.filter(topic => {
+      const prior = byTopic.get(topic.id);
+      return prior ? prior.some(isOpen) : (topic.conf || 0) < 3;
+    }).sort((a, b) => (a.conf || 0) - (b.conf || 0));
+    const lastDay = Math.max(0, days - 1);
+    topics.forEach((topic, i) => {
+      if (!byTopic.has(topic.id) && topic.skipRevisionDate === exam.date) return;
+      const offset = Math.round((i + 1) * lastDay / (topics.length + 1));
+      propose(topic.id, addDays(today, offset), `${t('Revise')}: ${topic.title}`, 30, topic.conf ? 1 : 2);
+    });
+    if (byTopic.has('review') || (days >= 2 && exam.topics.length > 0 && exam.skipReviewDate !== exam.date))
+      propose('review', addDays(today, lastDay), `${t('Full review')}: ${exam.title}`, 45, 3);
+  }
+  return { examId: exam.id, title: exam.title, date: exam.date, time: exam.time || '', subjectId: exam.subjectId, changes, lateBlocks };
+}
+
+function applyRevisionPlan(plan, selected) {
+  commit(s => {
+    const exam = byId(s.exams, plan.examId);
+    plan.changes.forEach((change, i) => {
+      const { taskId, topicId, title, due, est, priority } = change;
+      if (taskId) {
+        const task = byId(s.tasks, taskId);
+        if (selected.has(i)) task.due = due;
+        task.revisionExamDate = exam.date;
+      } else if (selected.has(i)) {
+        s.tasks.push(newTask({ topicId, examId: exam.id, subjectId: exam.subjectId, title, due, est, priority, revisionExamDate: exam.date }));
+      } else if (topicId === 'review') {
+        exam.skipReviewDate = exam.date;
+      } else {
+        byId(exam.topics, topicId).skipRevisionDate = exam.date;
+      }
+    });
+  });
+}
+
+function openRevisionPlan(exam, refreshed = false, unchecked = new Set()) {
+  const plan = buildRevisionPlan(exam);
+  const { changes, lateBlocks } = plan;
+  const entry = openModal({
+    title: t('Revision plan'), cls: 'revision-preview',
+    body: html`<h3 class="h3">${exam.title}</h3><p class="small muted">${fmtDate(exam.date, 'long')}${exam.time ? ' · ' + exam.time : ''}</p>
+      ${refreshed ? html`<p class="plan-notice" role="status">${t('Your plan changed. Review the new dates before applying.')}</p>` : ''}
+      ${changes.length ? html`<p class="small">${t('Choose the changes to apply. Clear a date change to keep the current due date.')}</p>
+        <div class="revision-choices">${changes.map((change, i) => html`<label class="revision-choice">
+          <input type="checkbox" name="change" value="${i}" ${unchecked.has(JSON.stringify(change)) ? '' : raw('checked')}>
+          <span><strong>${change.title}</strong><small>${change.taskId ? t('Change due date from {old} to {next}', { old: change.from ? fmtDate(change.from, 'full') : t('No date'), next: fmtDate(change.due, 'full') }) : t('Add task · due {d}', { d: fmtDate(change.due, 'full') })}</small></span>
+        </label>`)}</div>` : html`<p class="small">${t('Your revision tasks are up to date.')}</p>`}
+      ${lateBlocks.length ? html`<section class="revision-bookings"><h3 class="h3">${t('Study blocks to move')}</h3>
+        <p class="small muted">${t('These bookings extend past the exam. You can move them in Calendar.')}</p>
+        ${lateBlocks.map(block => html`<div><b>${block.title}</b><span class="small muted">${fmtDate(block.date, 'full')} · ${block.start}–${block.end}</span>
+          <button type="button" class="btn sm" data-calendar-date="${block.date}">${t('Open Calendar')}</button></div>`)}</section>` : ''}`,
+    foot: html`<button type="button" class="btn ghost" data-close>${t(changes.length ? 'Cancel' : 'Close')}</button>
+      ${changes.length ? html`<button class="btn primary" data-revision-apply>${t('Apply plan')}</button>
+        <button class="btn" name="schedule">${t('Apply & auto-plan')}</button>` : ''}`,
+    onMount: (scrim, modal) => {
+      scrim.addEventListener('click', event => {
+        const button = event.target.closest('[data-calendar-date]');
+        if (!button) return;
+        closeModal(modal);
+        ui.cal.anchor = button.dataset.calendarDate;
+        go('calendar');
+      });
+    },
+    onSubmit: (_, form, submitter) => {
+      const live = byId(state.exams, exam.id);
+      if (!live || live.date < todayStr()) { toast(t('This exam is no longer upcoming.')); return; }
+      const selected = new Set(new FormData(form).getAll('change').map(Number));
+      if (JSON.stringify(buildRevisionPlan(live)) !== JSON.stringify(plan)) {
+        closeModal(entry);
+        const kept = changes.flatMap((change, i) => selected.has(i) ? [] : [JSON.stringify(change)]);
+        openRevisionPlan(live, true, new Set(kept));
+        return false;
+      }
+      if (changes.length) {
+        applyRevisionPlan(plan, selected);
+        toastUndo(t('Revision plan saved'));
+        if (submitter?.name === 'schedule') {
+          closeModal(entry);
+          go('calendar');
+          openAutoPlan();
+          return false;
+        }
+      }
+    },
+  });
 }
 ACT['new-exam'] = () => openExamModal();
 ACT['toggle-past'] = () => setUI(u => { u.exams.past = !u.exams.past; });
 ACT['exam-plan'] = el => {
   const exam = byId(state.exams, el.dataset.id); if (!exam) return;
-  const tasks = buildRevisionPlan(exam);
-  if (!tasks.length) { toast(t('The plan is already up to date.')); return; }
-  commit(s => { s.tasks.push(...tasks); });
-  toast(t('{n} added, spread out before the exam', { n: nt(tasks.length, 'revision task', 'revision tasks') }), { action: t('Auto-plan'), onAction: () => { go('calendar'); openAutoPlan(); } });
+  openRevisionPlan(exam);
 };
 ACT['exam-menu'] = el => {
   const exam = byId(state.exams, el.dataset.id); if (!exam) return;
   openMenu(el, [
     { icon: 'edit', label: t('Edit'), fn: () => openExamModal(exam) },
-    { icon: 'tasks', label: t('Show revision tasks'), fn: () => { ui.tasks.filter = exam.subjectId ? 'subject:' + exam.subjectId : 'all'; go('tasks'); } },
+    { icon: 'tasks', label: t('Show revision tasks'), fn: () => go('tasks/exam/' + encodeURIComponent(exam.id)) },
     '-',
     { icon: 'trash', label: t('Delete exam'), danger: true, fn: () => { commit(s => { s.exams = s.exams.filter(x => x.id !== exam.id); s.tasks.forEach(x => { if (x.examId === exam.id) x.examId = ''; }); }); toastUndo(t('Exam deleted')); } },
   ]);

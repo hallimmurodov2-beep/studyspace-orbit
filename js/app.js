@@ -26,13 +26,21 @@ function navCount(view) {
   return '';
 }
 
+// Navigation layout belongs to this browser, independently of the synced workspace.
+const SIDEBAR_KEY = STORE_KEY + '.sidebar-hidden';
+function readSidebarHidden() {
+  try { return localStorage.getItem(SIDEBAR_KEY) === '1'; } catch { return false; }
+}
+let sidebarHidden = readSidebarHidden();
+
 function shellHTML(v) {
+  const sidebarAction = t(sidebarHidden ? 'Show sidebar' : 'Hide sidebar');
   const tm = state.timer, p = state.profile;
   const initial = (p.name || 'S').trim().charAt(0).toUpperCase();
   return html`
   ${DEFS}
-  <div class="shell" id="shell">
-    <aside class="side" id="side">
+  <div class="shell ${sidebarHidden ? 'sidebar-hidden' : ''}" id="shell">
+    <aside class="side" id="side" ${sidebarHidden ? raw('inert') : ''}>
       <a class="logo" href="#/today">${LOGO}<div class="logo-name">Studyspace<small>Orbit</small></div></a>
       <nav class="nav">
         ${NAV.map(n => typeof n === 'string' ? html`<div class="nav-label">${t(n)}</div>` : html`
@@ -52,9 +60,10 @@ function shellHTML(v) {
     </aside>
     <div class="main">
       <header class="topbar" id="topbar">
+        <button type="button" class="sidebar-toggle hide-m" data-act="toggle-sidebar" aria-controls="side" aria-expanded="${String(!sidebarHidden)}" aria-label="${sidebarAction}" title="${sidebarAction}">${icon('sidebar', 20)}</button>
         <div class="topbar-title">${t(v.title)}</div>
         <div class="grow"></div>
-        ${Timer.active() ? html`<button class="btn sm soft only-m" data-act="go" data-to="focus">${icon('timer', 14)}<span data-clock class="num">${Timer.clock()}</span></button>` : ''}
+        ${Timer.active() ? html`<button class="btn sm soft ${sidebarHidden ? '' : 'only-m'}" data-act="go" data-to="focus">${icon('timer', 14)}<span data-clock class="num">${Timer.clock()}</span></button>` : ''}
         <button class="searchbtn" data-act="palette">${icon('search', 16)}<span>${t('Search or jump to…')}</span><kbd>${/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘K' : 'Ctrl K'}</kbd></button>
         <button class="btn icon ghost" data-act="toggle-theme" title="${t('Toggle theme')}">${icon(document.documentElement.dataset.theme === 'dark' ? 'sun' : 'moon', 17)}</button>
         <button class="btn primary" data-act="new-menu">${icon('plus', 16)}<span class="hide-m">${t('New|button')}</span></button>
@@ -118,6 +127,11 @@ for (const type of ['input', 'change', 'submit', 'keydown']) {
 }
 
 /* ── global actions ── */
+ACT['toggle-sidebar'] = () => {
+  sidebarHidden = !sidebarHidden;
+  try { localStorage.setItem(SIDEBAR_KEY, sidebarHidden ? '1' : '0'); } catch { /* The control still works for this session. */ }
+  requestRender();
+};
 ACT.go = el => go(el.dataset.to);
 ACT['toggle-theme'] = () => {
   const cur = document.documentElement.dataset.theme;

@@ -195,6 +195,16 @@ body.dragging { user-select: none; -webkit-user-select: none; cursor: grabbing; 
 .plan-remaining ul { margin: 8px 0 0; padding: 0; list-style: none; }
 .plan-remaining li { display: flex; align-items: baseline; gap: 12px; padding: 6px 0; border-top: 1px solid var(--line); font-size: 13.5px; }
 .plan-remaining li b { flex: none; }
+.revision-preview .modal-foot { flex-wrap: wrap; }
+.revision-preview .modal-body { overflow-wrap: anywhere; }
+.revision-choices { flex: none; display: grid; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.revision-choice { display: flex; align-items: center; gap: 12px; padding: 11px 14px; cursor: pointer; }
+.revision-choice + .revision-choice, .revision-bookings > div { border-top: 1px solid var(--line); }
+.revision-choice:focus-within, .revision-choice:hover { background: var(--surface-2); }
+.revision-choice input { flex: none; width: 17px; height: 17px; accent-color: var(--accent); }
+.revision-choice small { display: block; color: var(--text-2); }
+.revision-bookings { display: grid; gap: 6px; }
+.revision-bookings > div { display: grid; gap: 4px; justify-items: start; padding-top: 8px; }
 .plan-notice { padding: 9px 12px; border-left: 3px solid var(--accent); background: var(--surface-2); }
 
 /* ── Focus ── */
