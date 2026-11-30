@@ -802,3 +802,39 @@ textarea.tp-bells { font-family: var(--mono); font-size: 12.5px; }
 }
 
 [data-theme="light"] .group-head.danger span { color: #a62c40; }
+
+.weekly-planner.modal.wide { width: min(1120px,100%); }
+.week-columns,.week-strip { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:6px; }
+.week-column { min-width:0; border:1px solid var(--line-2); border-radius:12px; padding:10px; overflow-wrap:anywhere; }
+.week-column h3 { font-size:14px; margin:0; }
+.week-actions,.week-classes { font-size:12px; margin-top:8px; }
+.week-actions summary,.week-classes summary { cursor:pointer; color:var(--text-2); padding:5px 0; }
+.week-actions[open] { border-bottom:1px solid var(--line); padding-bottom:6px; }
+.week-classes small,.week-hours small { display:block; color:var(--text-2); }
+.week-booking.removing { border-inline-start:3px solid var(--warn); }
+.week-columns { align-items:start; }
+.week-column { background:var(--surface); }
+.week-column[data-selected=true] { border-color:color-mix(in srgb,var(--accent) 55%,var(--line)); }
+.weekly-planner .week-column button:focus-visible,.week-strip button:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+.week-strip button { transition:background .16s var(--ease),color .16s var(--ease); }
+@media (prefers-reduced-motion:reduce) { .week-strip button { transition:none; } }
+.week-column .linkbtn { display:block; margin:6px 0; font-size:12px; text-align:left; }
+.week-hours span,.week-booking small { display:block; font-variant-numeric:tabular-nums; color:var(--text-2); }
+.week-hours,.week-deadline,.week-booking { font-size:12px; margin-top:7px; }
+.week-deadline { border-top:1px solid var(--line); padding-top:6px; font-weight:650; }
+.week-booking { background:var(--surface-2); padding:7px; border-radius:7px; }
+.week-booking.proposed { border-left:3px solid var(--accent); }
+.week-strip { display:none; }
+.hours-row { display:flex; align-items:center; gap:6px; margin-bottom:6px; }
+.hours-row input { min-width:0; }
+.hours-list:not(:empty) + .hours-empty { display:none; }
+.recover-list > div { padding:10px 0; border-bottom:1px solid var(--line); }
+.weekly-planner .modal-foot { flex-wrap:wrap; }
+@media(max-width:900px) {
+  .week-strip { display:grid; }
+  .week-strip button { padding:6px 0; border-radius:8px; font-size:12px; background:var(--surface-2); }
+  .week-strip b { display:block; }
+  .week-strip [aria-pressed=true] { background:var(--action-fill); color:var(--action-ink); }
+  .week-columns { display:block; }
+  .week-column[data-selected=false] { display:none; }
+}

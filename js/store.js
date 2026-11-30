@@ -22,7 +22,7 @@ function freshState() {
       remindAt: '',                     // evening homework reminder, 'HH:MM' or off
       gradeScale: 10, newPerDay: 15, sound: true, ambience: 'off', volume: 0.5, notify: false,
     },
-    subjects: [], tasks: [], projects: [], lessons: [], events: [], exams: [],
+    availability: [], subjects: [], tasks: [], projects: [], lessons: [], events: [], exams: [],
     grades: [], decks: [], cards: [], sessions: [], notes: [], terms: defaultTerms(),
     termMarks: {},                       // official report-card marks: { subjectId: { termId: mark } }
     goals: {},                           // the mark aimed for: { subjectId: { termId: mark } }
@@ -47,8 +47,19 @@ function normalizeState(s) {
   delete out.settings.lang;                                        // the interface is English only
   out.timer = { ...f.timer, ...(s.timer || {}) };
   out.meta = { ...f.meta, ...(s.meta && typeof s.meta === 'object' && !Array.isArray(s.meta) ? s.meta : {}) };
-  for (const k of ['subjects', 'tasks', 'projects', 'lessons', 'events', 'exams', 'grades', 'decks', 'cards', 'sessions', 'notes'])
+  for (const k of ['availability', 'subjects', 'tasks', 'projects', 'lessons', 'events', 'exams', 'grades', 'decks', 'cards', 'sessions', 'notes'])
     if (!Array.isArray(out[k])) out[k] = [];
+  out.availability = out.availability.filter(r => r && (isYmd(r.id) || /^weekday-[1-7]$/.test(r.id)) && Array.isArray(r.windows)).map(r => {
+    const windows = [];
+    const sorted = r.windows.filter(w => Array.isArray(w) && isTime(w[0]) && isTime(w[1]) && w[0] < w[1])
+      .sort((a, b) => a[0].localeCompare(b[0]));
+    for (const [start, end] of sorted) {
+      const last = windows[windows.length - 1];
+      if (last && start <= last[1]) { if (end > last[1]) last[1] = end; }
+      else windows.push([start, end]);
+    }
+    return { id: r.id, windows };
+  });
   if (!Array.isArray(out.terms) || !out.terms.length) out.terms = defaultTerms();
   out.terms = out.terms.filter(x => x && isYmd(x.start) && isYmd(x.end));
   /* v1 → v2: the 1–10 scale became the default; switch over when no grades were recorded yet */

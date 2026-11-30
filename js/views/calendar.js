@@ -284,15 +284,27 @@ window.addEventListener('resize', debounce(() => { if (route.view === 'calendar'
 function busyOn(date, events = state.events, pad5 = 5) {
   return [...lessonsOn(date).map(l => [toMin(l.start) - pad5, toMin(l.end) + pad5 * 2]), ...events.filter(e => e.date === date).map(e => [toMin(e.start) - pad5, toMin(e.end) + pad5])].sort((a, b) => a[0] - b[0]);
 }
+function studyWindows(date, usual = false) {
+  const entry = (!usual && byId(state.availability, date)) || byId(state.availability, 'weekday-' + dow(date));
+  const windows = entry ? entry.windows : [[state.settings.windowStart, state.settings.windowEnd]];
+  return (Array.isArray(windows) ? windows : []).filter(w => Array.isArray(w) && isTime(w[0]) && isTime(w[1]) && w[0] < w[1]);
+}
+function setStudyWindows(s, keys, windows) {
+  s.availability = s.availability.filter(row => !keys.includes(row.id));
+  if (windows !== null) for (const id of keys) s.availability.push({ id, windows: windows.map(w => w.slice()) });
+}
 function freeOn(date, busy, minLen = 15, earliest = date === todayStr() ? Math.ceil((nowMin() + 10) / 15) * 15 : 0) {
-  const s = state.settings;
-  if (!isTime(s.windowStart) || !isTime(s.windowEnd) || s.windowEnd <= s.windowStart) return [];
-  const to = toMin(s.windowEnd);
-  const from = Math.max(toMin(s.windowStart), earliest);
-  const free = []; let cur = from;
-  for (const [a, b] of busy) { if (a > cur) free.push([cur, Math.min(a, to)]); cur = Math.max(cur, b); if (cur >= to) break; }
-  if (cur < to) free.push([cur, to]);
-  return free.filter(([a, b]) => b - a >= minLen);
+  return studyWindows(date).flatMap(([start, end]) => {
+    const to = toMin(end), free = [];
+    let cur = Math.max(toMin(start), earliest);
+    for (const [a, b] of busy) {
+      if (a > cur) free.push([cur, Math.min(a, to)]);
+      cur = Math.max(cur, b);
+      if (cur >= to) break;
+    }
+    if (cur < to) free.push([cur, to]);
+    return free.filter(([a, b]) => b - a >= minLen);
+  });
 }
 function findSlot(date, minutes) {
   minutes = clamp(minutes, 1, 1439);
@@ -439,13 +451,13 @@ function openLessonModal(lesson, preDay) {
 
 /* ── auto-planner: reserve one sitting at a time, spreading large tasks across eligible days ── */
 function placePlanBlock(item, day, proposals) {
-  const budget = Math.min(Math.floor(day.capacity / 5) * 5, Math.max(15, Math.ceil(item.need / 5) * 5));
-  if (budget < 15 || !day.free.length) return false;
+  const budget = Math.min(day.capacity, item.need);
+  if (budget < Math.min(15, item.need) || !day.free.length) return false;
   // For 55–60 minutes, leave enough time for a second sitting of at least 15 minutes.
   const want = budget <= 50 ? budget : Math.min(50, budget - 15);
   const length = ([a, b]) => b - a;
   const gap = day.free.find(g => length(g) >= want) || day.free.reduce((a, b) => length(a) >= length(b) ? a : b);
-  const duration = Math.min(want, Math.floor(length(gap) / 5) * 5);
+  const duration = Math.min(want, length(gap));
   const start = gap[0], end = start + duration;
   const { id, title, subjectId, due } = item.task;
   proposals.push({ taskId: id, title, subjectId, due, date: day.date, start, end });
@@ -470,30 +482,54 @@ function fillPlanDays(item, days, proposals) {
 function computePlan(days = 7) {
   const today = todayStr(), now = nowMin(), lastDay = addDays(today, days - 1);
   const previous = [], keep = [], reserved = new Map();
+  const loggedBlocks = groupBy(state.sessions.filter(s => s.blockId), s => s.blockId);
   for (const ev of state.events) {
     const upcoming = ev.date > today || (ev.date === today && toMin(ev.start) > now);
-    if (ev.auto && !ev.done && upcoming && ev.date <= lastDay) {
+    const active = state.timer.status !== 'idle' && state.timer.blockId === ev.id;
+    if (ev.auto && !ev.done && !active && !loggedBlocks.has(ev.id) && upcoming && ev.date <= lastDay) {
       previous.push(ev);
     } else {
       keep.push(ev);
       if (!ev.taskId || ev.done || ev.date < today) continue;
+      const due = byId(state.tasks, ev.taskId)?.due;
+      if (due >= today && ev.date > due) continue;
       const start = Math.max(toMin(ev.start), ev.date === today ? now : 0);
-      const minutes = Math.max(0, toMin(ev.end) - start);
+      const duration = toMin(ev.end) - toMin(ev.start);
+      const credited = sum(loggedBlocks.get(ev.id) || [], session => session.min);
+      const minutes = Math.max(0, Math.min(toMin(ev.end) - start, duration - credited));
       reserved.set(ev.taskId, (reserved.get(ev.taskId) || 0) + minutes);
     }
   }
-  const dailyLimit = Math.max(60, Math.floor(state.settings.dailyGoal * 1.3 / 5) * 5);
+  const dailyLimit = Number(state.settings.planningLimit) || 0;
   const byDay = groupBy(keep, ev => ev.date);
   const week = Array.from({ length: days }, (_, i) => {
     const date = addDays(today, i), events = byDay.get(date) || [];
-    return { date, free: freeOn(date, busyOn(date, events)), capacity: dailyLimit - sum(events, e => toMin(e.end) - toMin(e.start)) };
+    return { date, free: freeOn(date, busyOn(date, events)), capacity: dailyLimit ? dailyLimit - sum(events, e => toMin(e.end) - toMin(e.start)) : Infinity };
   });
+  const calendarDays = week.map(({date}) => ({
+    date, windows: studyWindows(date), exception: !!byId(state.availability,date),
+    deadlines: state.tasks.filter(task => isOpen(task) && task.due === date).map(task => task.title),
+    exams: state.exams.filter(exam => exam.date === date).map(exam => exam.title),
+    booked: keep.filter(event => event.date === date).map(({title,start,end,done}) => ({title,start,end,done})),
+    classes: lessonsOn(date).map(l => ({title:subjName(l.subjectId) || t('Class'), start:l.start, end:l.end})),
+    removed: [],
+  }));
+  const missed = state.events.filter(ev => {
+    if (!ev.taskId || ev.date > today || (ev.date === today && toMin(ev.end) > now)) return false;
+    const logs = loggedBlocks.get(ev.id);
+    return !ev.done || (logs && sum(logs, s => s.min) < toMin(ev.end) - toMin(ev.start));
+  });
+  const recovery = [];
   const items = [];
   for (const task of openTasks()) {
     const pinned = task.planned >= today ? task.planned : '';
     const deadline = task.due >= today ? task.due : '';
     if (pinned > lastDay && (!deadline || deadline > lastDay)) continue;
-    const need = (task.est || 30) - taskLogged(task.id) - (reserved.get(task.id) || 0);
+    const past = missed.filter(ev => ev.taskId === task.id);
+    const pastMinutes = sum(past, ev => toMin(ev.end) - toMin(ev.start));
+    const logged = taskLogged(task.id);
+    const need = (task.est || Math.max(30, pastMinutes)) - logged - (reserved.get(task.id) || 0);
+    if (past.length && need > 0) recovery.push({ id: task.id, title: task.title, logged, need, date: past.map(b => b.date).sort().pop() });
     const cutoff = deadline && deadline <= lastDay ? deadline : '';
     if (need > 0) items.push({ task, need, pinned, cutoff, score: taskScore(task) });
   }
@@ -523,17 +559,129 @@ function computePlan(days = 7) {
       && e.title === p.title && (e.subjectId || '') === (p.subjectId || ''));
     if (same) { p.existingId = same.id; matched.add(same.id); }
   }
+  for (const p of proposals) {
+    if (p.existingId) continue;
+    const old = (previousByTask.get(p.taskId) || []).find(e => !matched.has(e.id));
+    if (old) {
+      p.moveId = old.id;
+      p.from = { date:old.date, start:old.start, end:old.end };
+      matched.add(old.id);
+    }
+  }
   proposals.sort((a, b) => a.date.localeCompare(b.date) || a.start - b.start);
   const remaining = items.filter(x => x.need > 0).map(({ task, need, pinned }) =>
     ({ taskId: task.id, title: task.title, due: task.due, planned: pinned, minutes: need }));
-  return { proposals, replaced: previous.filter(e => !matched.has(e.id)).map(e => e.id), remaining, dailyLimit };
+  const removed = previous.filter(e => !matched.has(e.id));
+  for (const day of calendarDays) day.removed = removed.filter(e => e.date === day.date).map(({id,title,start,end}) => ({id,title,start,end}));
+  return { calendarDays, recovery, proposals, replaced: removed.map(e => e.id), remaining, dailyLimit };
 }
 
-function openAutoPlan(plan = computePlan(), refreshed = false) {
+function openStudyHours(date, usual, finish) {
+  const weekday = dow(date), key = usual ? 'weekday-' + weekday : date;
+  const snapshot = new Map(state.availability.map(r => [r.id, JSON.stringify(r.windows)]));
+  const originalWindows = JSON.stringify(studyWindows(date, usual));
+  const originalLimit = state.settings.planningLimit || 0;
+  const row = ([start, end]) => html`<div class="hours-row">
+    <input class="input" type="time" aria-label="Start time" required value="${start}">
+    <span>–</span><input class="input" type="time" aria-label="End time" required value="${end}">
+    <button type="button" class="btn icon ghost" data-remove-hour aria-label="Remove window">${icon('x',15)}</button></div>`;
+  openModal({
+    title: usual ? t('Usual {day} hours', {day:wdName(weekday,'long')}) : fmtDate(date,'long'),
+    body: html`<div class="small muted">${usual ? t('Repeats each week. Dates with their own hours take precedence.') : t('These hours apply only to this date.')}</div>
+      <div class="hours-list">${studyWindows(date, usual).map(row)}</div>
+      <div class="hours-empty small muted">Unavailable for study</div>
+      <button type="button" class="btn" data-add-hour>${icon('plus',14)} Add a study window</button>
+      ${usual ? html`<label><input type="checkbox" name="copy"> Copy to school days</label>
+        <label class="field">Daily booking limit for all days (minutes, optional)<input class="input" type="number" name="limit" min="15" max="1440" value="${state.settings.planningLimit || ''}"></label>` : ''}
+      ${byId(state.availability,key) ? html`<button class="btn ghost" name="reset" formnovalidate>${usual ? 'Use default hours' : 'Use usual weekday hours'}</button>` : ''}`,
+    foot: html`<button type="button" class="btn ghost" data-close>Cancel</button><button class="btn primary">Save availability</button>`,
+    onMount: scrim => scrim.addEventListener('click', e => {
+      if (e.target.closest('[data-add-hour]')) {
+        const list = $('.hours-list', scrim);
+        list.insertAdjacentHTML('beforeend', String(row(['',''])));
+        list.lastElementChild.querySelector('input').focus();
+      }
+      e.target.closest('[data-remove-hour]')?.closest('.hours-row').remove();
+    }),
+    onSubmit: (d, form, submitter) => {
+      const reset = submitter?.name === 'reset';
+      if (!reset && !form.reportValidity()) return false;
+      const ranges = $$('.hours-row', form).map(r => $$('input',r).map(i => i.value)).sort((a,b) => a[0].localeCompare(b[0]));
+      if (!reset && ranges.some(([a,b],i) => a >= b || (i && ranges[i-1][1] > a))) {
+        toast('Choose separate windows with the end after the start.'); return false;
+      }
+      const schoolDays = [...new Set(state.lessons.map(l => l.day))];
+      const keys = new Set([key]);
+      if (!reset && usual && d.copy) for (const n of schoolDays.length ? schoolDays : [1,2,3,4,5]) keys.add('weekday-' + n);
+      const stale = [...keys].some(id => snapshot.get(id) !== JSON.stringify(byId(state.availability,id)?.windows));
+      if (stale || originalWindows !== JSON.stringify(studyWindows(date, usual)) ||
+          (usual && originalLimit !== (state.settings.planningLimit || 0))) {
+        closeModal(); openStudyHours(date, usual, finish); toast('Availability changed. Review the latest hours.'); return false;
+      }
+      commit(s => {
+        setStudyWindows(s,[...keys],reset ? null : ranges);
+        if (usual && !reset) s.settings.planningLimit = Number(d.limit) || 0;
+      });
+      closeModal(); finish(); return false;
+    },
+  });
+}
+
+function correctRecoveryTime(taskId, refresh) {
+  const sessions = state.sessions.filter(s => s.taskId === taskId && isYmd(s.date)).sort((a,b) => b.at - a.at);
+  if (!sessions.length) return;
+  const original = new Map(sessions.map(s => [s.id, s.min]));
+  openModal({
+    title: t('Correct logged time'),
+    body: html`<label class="field">Study session<select class="select" name="sessionId">
+      ${sessions.map(s => html`<option value="${s.id}">${fmtDate(s.date, 'short')} · ${fmtDur(s.min)} · ${s.kind === 'focus' ? 'Focus timer' : 'Manual log'}</option>`)}
+      </select></label>
+      <label class="field">Minutes studied<input class="input" type="number" min="1" name="minutes" value="${sessions[0].min}" required></label>`,
+    foot: html`<button type="button" class="btn ghost" data-close>Cancel</button><button class="btn primary">Save correction</button>`,
+    onMount: el => $('select', el).addEventListener('change', e => { $('input', el).value = original.get(e.target.value); }),
+    onSubmit: (data, form) => {
+      if (!form.reportValidity()) return false;
+      const live = byId(state.sessions, data.sessionId);
+      if (!live || live.taskId !== taskId || live.min !== original.get(data.sessionId)) {
+        closeModal(); refresh(); toast('This session changed. Review the latest time.'); return false;
+      }
+      if (+data.minutes !== live.min) {
+        commit(() => { live.min = +data.minutes; });
+        toastUndo(t('Study time corrected'));
+      }
+      closeModal(); refresh(); return false;
+    },
+  });
+}
+
+function weekPreview(plan, selected) {
+  return html`<div class="week-strip" aria-label="Choose a day">${plan.calendarDays.map(d => html`<button type="button" data-select-day="${d.date}" aria-pressed="${String(d.date === selected)}">${wdName(dow(d.date),'short')}<b>${pd(d.date).getDate()}</b></button>`)}</div>
+    <div class="week-columns">${plan.calendarDays.map(day => {
+      const blocks = plan.proposals.filter(p => p.date === day.date);
+      return html`<section class="week-column" data-week-date="${day.date}" data-selected="${String(day.date === selected)}">
+        <h3>${fmtDate(day.date,{weekday:'short',day:'numeric',month:'short'})}</h3>
+        <div class="week-hours">${day.exception ? html`<small>Just this date</small>` : ''}${day.windows.length ? day.windows.map(w => html`<span>${w.join('–')}</span>`) : 'Unavailable'}</div>
+        <details class="week-actions"><summary>Study hours</summary>
+        <button type="button" class="linkbtn" data-hours="${day.date}">Edit this date</button>
+        <button type="button" class="linkbtn" data-usual="${day.date}">Usual ${wdName(dow(day.date),'short')}</button>
+        ${day.windows.length ? html`<button type="button" class="linkbtn" data-off="${day.date}">Unavailable this day</button>` : ''}</details>
+        ${day.classes.length ? html`<details class="week-classes"><summary>${nt(day.classes.length,'class','classes')}</summary>${day.classes.map(c => html`<div><small>${c.start}–${c.end}</small> ${c.title}</div>`)}</details>` : ''}
+        ${day.exams.map(name => html`<div class="week-deadline">Exam · ${name}</div>`)}
+        ${day.deadlines.map(name => html`<div class="week-deadline">Due · ${name}</div>`)}
+        ${day.booked.map(b => html`<div class="week-booking"><small>${b.done ? 'Completed' : 'Booked'} · ${b.start}–${b.end}</small>${b.title}</div>`)}
+        ${blocks.map(b => html`<div class="week-booking proposed"><small>${b.moveId ? 'Move' : b.existingId ? 'Keep' : 'Add'} · ${fromMin(b.start)}–${fromMin(b.end)}</small>${b.title}${b.from ? html`<small>From ${fmtDate(b.from.date,'short')} · ${b.from.start}</small>` : ''}</div>`)}
+        ${day.removed.map(b => html`<div class="week-booking removing"><small>Remove · ${b.start}–${b.end}</small>${b.title}</div>`)}
+      </section>`;
+    })}</div>`;
+}
+
+function openAutoPlan(plan = computePlan(), refreshed = false, selected = todayStr()) {
   const byDay = groupBy(plan.proposals, p => p.date);
   const total = sum(plan.proposals, p => p.end - p.start);
   const additions = plan.proposals.filter(p => !p.existingId);
-  const changes = additions.length || plan.replaced.length;
+  const moves = additions.filter(p => p.moveId).length;
+  const summary = [[moves,'Move'],[additions.length - moves,'Add'],[plan.replaced.length,'Remove']].filter(([n]) => n).map(([n,label]) => label + ' ' + nt(n,'block','blocks')).join(' · ');
+  const changes = !!summary;
   let overview;
   if (plan.proposals.length) {
     overview = html`<div class="plan-stats">
@@ -542,16 +690,16 @@ function openAutoPlan(plan = computePlan(), refreshed = false) {
       <div><b class="num">${byDay.size}</b><span>${tn(byDay.size, 'day', 'days')}</span></div>
     </div>`;
   } else if (plan.remaining.length) {
-    overview = emptyState('calendar', t('No blocks fit'), t('Check the task dates below. You can adjust study hours and your daily goal in Settings.'));
+    overview = emptyState('calendar', t('No blocks fit'), t('Review the deadline and edit the available hours below.'));
   } else {
     overview = emptyState('calendar', t('No blocks to add'), openTasks().length ? t('There is no work left to schedule in the next seven days.') : t('Add a task to start planning.'));
   }
   const body = html`
     ${refreshed ? html`<p class="plan-notice" role="status">${t('Your schedule changed. Review the updated preview before applying it.')}</p>` : ''}
-    ${total && !changes ? html`<p class="small">${t('Your calendar already matches this plan.')}</p>` : ''}
-    <p class="plan-limits small muted"><span>${t('Study window {a}–{b}', { a: state.settings.windowStart, b: state.settings.windowEnd })}</span>
-      <span>${t('{n} daily limit', { n: fmtDur(plan.dailyLimit) })}</span></p>
+    ${total > 0 && !changes ? html`<p class="small">${t('Your calendar already matches this plan.')}</p>` : ''}
+    <p class="plan-limits small muted">${plan.dailyLimit ? t('{n} daily booking limit',{n:fmtDur(plan.dailyLimit)}) : t('Bookings follow your available study windows.')}</p>
     ${overview}
+    ${weekPreview(plan, selected)}
     ${plan.remaining.length ? html`<details class="plan-remaining" ${!total || plan.remaining.length <= 3 ? raw('open') : ''}>
       <summary>${t('Still to schedule')} <span class="num">${fmtDur(sum(plan.remaining, x => x.minutes))} · ${nt(plan.remaining.length, 'task', 'tasks')}</span></summary>
       <ul>${plan.remaining.map(x => {
@@ -560,22 +708,35 @@ function openAutoPlan(plan = computePlan(), refreshed = false) {
         const reason = x.planned && x.due && x.planned > x.due ? t('The planned day is after the deadline.') :
           t('{fit} fits in the available study windows {when}.', {fit:fmtDur(allocated), when:x.planned ? t('on the planned day') : x.due && x.due >= todayStr() ? t('before the deadline') : t('this week')});
         return html`<li><div class="grow">${x.title}<div class="tiny muted">${dates.join(' · ')}</div><div class="small muted">${reason}</div>
-          <button type="button" class="btn sm" data-adjust="${x.taskId}">${t('Adjust task')}</button></div><b class="num">${fmtDur(x.minutes)}</b></li>`;
+          <div class="row wrap">${plan.calendarDays.filter(d => (!x.planned || x.planned === d.date) && (!x.due || x.due < todayStr() || d.date <= x.due)).map(d => html`<button type="button" class="btn sm ghost" data-hours="${d.date}" title="Edit availability">${wdName(dow(d.date),'short')}</button>`)}</div><button type="button" class="btn sm" data-adjust="${x.taskId}">${t('Adjust task')}</button></div><b class="num">${fmtDur(x.minutes)}</b></li>`;
       })}</ul></details>` : ''}
-    ${total ? html`<div class="plan-list">${[...byDay.entries()].map(([date, blocks]) => html`
-      <div class="plan-day">
-        <div class="eyebrow">${relDay(date)} · ${fmtDate(date, 'short')}</div>
-        ${blocks.map(p => html`<div class="plan-row" style="--c:${subjColor(p.subjectId)}">
-          <span class="num muted">${fromMin(p.start)}–${fromMin(p.end)}</span>
-          <i class="agenda-bar"></i><span class="grow">${p.title}</span>
-          ${p.due ? html`<span class="tiny muted">${t(p.due < todayStr() ? 'Overdue since {d}' : 'Due {d}', { d: fmtDate(p.due, 'short') })}</span>` : ''}
-        </div>`)}
-      </div>`)}</div>` : ''}
-    ${plan.replaced.length ? html`<p class="small muted">${t('Applying this plan removes {n} from this week.', { n: nt(plan.replaced.length, 'previous auto-planned block', 'previous auto-planned blocks') })}</p>` : ''}`;
+    ${plan.recovery.length ? html`<section class="recover-list"><h3>After an unfinished block</h3>
+      ${plan.recovery.map(r => html`<div><strong>${r.title}</strong><p class="small muted">${fmtDur(r.logged)} logged on this task · ${fmtDur(r.need)} left to schedule</p>
+      <button type="button" class="btn sm" data-log="${r.id}">Log additional time</button>
+      ${r.logged ? html`<button type="button" class="btn sm" data-correct="${r.id}">Correct logged time</button>` : ''}
+      <button type="button" class="btn sm" data-finish="${r.id}">Mark task finished</button></div>`)}</section>` : ''}
+    `;
   const entry = openModal({
-    title: t('Auto-plan the next 7 days'), cls: 'wide', body,
-    foot: changes ? html`<button type="button" class="btn ghost" data-close>${t('Cancel')}</button><button class="btn primary" data-plan-apply>${icon('check', 15)}${additions.length ? t('Apply plan') : t('Remove unused blocks')}</button>` : html`<button type="button" class="btn" data-close>${t('Close')}</button>`,
+    title: t('Auto-plan the next 7 days'), cls: 'wide weekly-planner', body,
+    foot: changes ? html`<small class="left">${summary}</small><button type="button" class="btn ghost" data-close>${t('Cancel')}</button><button class="btn primary" data-plan-apply>${icon('check', 15)}${t('Apply changes')}</button>` : html`<button type="button" class="btn" data-close>${t('Close')}</button>`,
     onMount: (scrim, preview) => scrim.addEventListener('click', e => {
+      const control = e.target.closest('button');
+      if (!control) return;
+      const {selectDay, hours, usual, off, log, finish} = control.dataset;
+      const refresh = (date = selected) => { closeModal(preview); openAutoPlan(computePlan(), false, date); };
+      if (selectDay) {
+        selected = selectDay;
+        for (const col of $$('[data-week-date]',scrim)) col.dataset.selected = String(col.dataset.weekDate === selected);
+        for (const tab of $$('[data-select-day]',scrim)) tab.setAttribute('aria-pressed',String(tab.dataset.selectDay === selected));
+      }
+      if (hours || usual) openStudyHours(hours || usual, !!usual, () => refresh(hours || usual));
+      if (off) { commit(s => setStudyWindows(s,[off],[])); refresh(off); }
+      if (finish && byId(state.tasks,finish) && isOpen(byId(state.tasks,finish))) { toggleTask(finish,true); refresh(); toastUndo('Task finished'); }
+      if (control.dataset.correct) correctRecoveryTime(control.dataset.correct, refresh);
+      if (log) {
+        const task = byId(state.tasks,log);
+        if (task) openLogModal({taskId:log, subjectId:task.subjectId, date:plan.recovery.find(r => r.id === log)?.date}, refresh.bind(null,selected));
+      }
       const button = e.target.closest('[data-adjust]');
       if (!button) return;
       const task = byId(state.tasks, button.dataset.adjust); if (!task) return;
@@ -602,17 +763,19 @@ function openAutoPlan(plan = computePlan(), refreshed = false) {
       const current = computePlan();
       if (JSON.stringify(current) !== JSON.stringify(plan)) {
         closeModal(entry);
-        openAutoPlan(current, true);
+        openAutoPlan(current, true, selected);
         return false;
       }
       const removed = new Set(plan.replaced);
       commit(s => {
         s.events = s.events.filter(e => !removed.has(e.id));
         for (const p of additions) {
+          const existing = p.moveId && byId(s.events,p.moveId);
+          if (existing) { Object.assign(existing,{date:p.date,start:fromMin(p.start),end:fromMin(p.end),title:p.title,subjectId:p.subjectId}); continue; }
           s.events.push({ id: uid(), title: p.title, subjectId: p.subjectId, taskId: p.taskId, date: p.date, start: fromMin(p.start), end: fromMin(p.end), done: false, auto: true });
         }
       });
-      toastUndo(additions.length ? t('{n} added to your week', { n: nt(additions.length, 'block', 'blocks') }) : t('Unused blocks removed'));
+      toastUndo(summary);
     },
   });
 }

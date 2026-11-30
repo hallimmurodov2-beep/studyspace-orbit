@@ -396,7 +396,7 @@ document.addEventListener('drop', e => {
 });
 
 /* ── manual time log ── */
-function openLogModal(pre = {}) {
+function openLogModal(pre = {}, onLogged) {
   openModal({
     title: t('Log study time'), cls: 'narrow',
     body: html`
@@ -406,11 +406,13 @@ function openLogModal(pre = {}) {
         <label class="field full"><span>${t('Subject')}</span><select class="select" name="subjectId">${subjectOptions(pre.subjectId)}</select></label>
       </div>`,
     foot: html`<button type="button" class="btn ghost" data-close>${t('Cancel')}</button><button class="btn primary">${t('Log time')}</button>`,
-    onSubmit: d => {
-      const min = clamp(Math.round(+d.min || 0), 1, 600); if (!isYmd(d.date)) return false;
+    onSubmit: (d, form) => {
+      if (!form.reportValidity() || !isYmd(d.date) || d.date > todayStr()) return false;
+      const min = Number(d.min);
       const at = pd(d.date); at.setHours(16, 0, 0, 0);
       commit(s => { s.sessions.push({ id: uid(), date: d.date, at: at.getTime(), min, subjectId: d.subjectId, taskId: pre.taskId || '', kind: 'manual', rating: 0 }); });
       toastUndo(t('{n} logged', { n: fmtDur(min) }));
+      if (onLogged) { closeModal(); onLogged(); return false; }
     },
   });
 }

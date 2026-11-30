@@ -41,8 +41,12 @@ function settingsStudy() {
     <div class="eyebrow">${t('Planning')}</div>
     ${setRow(t('Evening homework reminder'), t('At this time, a notification lists the homework still open for the next school day. Works while Studyspace is open, even in a background tab.'),
       html`<select class="select" style="width:120px" data-change="set-remind">${options([['', t('Off')], ...['17:00', '18:00', '19:00', '20:00', '21:00', '22:00'].map(x => [x, x])], state.settings.remindAt)}</select>`)}
-    ${setRow(t('Daily focus goal'), t('Drives the rings, the streak and the auto-planner.'), numInput('dailyGoal', 15, 600, 15, t('min')))}
-    ${setRow(t('Study window'), s.windowEnd > s.windowStart ? t('Auto-plan only uses this part of the day.') : t('Choose an end time after the start to use Auto-plan.'), html`<div class="row" style="gap:6px"><input type="time" class="input" aria-label="${t('Study window start')}" style="width:112px" value="${s.windowStart}" data-change="set-time" data-k="windowStart"><span class="faint">–</span><input type="time" class="input" aria-label="${t('Study window end')}" style="width:112px" value="${s.windowEnd}" data-change="set-time" data-k="windowEnd"></div>`)}
+    ${setRow(t('Daily focus goal'), t('Tracks your daily focus progress.'), numInput('dailyGoal', 15, 600, 15, t('min')))}
+    ${setRow(t('Default study hours'), s.windowEnd > s.windowStart ? t('Used on days without custom hours.') : t('Choose an end time after the start to use Auto-plan.'), html`<div class="row" style="gap:6px"><input type="time" class="input" aria-label="${t('Study window start')}" style="width:112px" value="${s.windowStart}" data-change="set-time" data-k="windowStart"><span class="faint">–</span><input type="time" class="input" aria-label="${t('Study window end')}" style="width:112px" value="${s.windowEnd}" data-change="set-time" data-k="windowEnd"></div>`)}
+    ${setRow(t('Weekly availability'), t('Choose when you can study on each weekday.'), html`<div class="row wrap">${Array.from({length: 7}, (_, i) => {
+      const date = addDays(weekStart(todayStr()), i);
+      return html`<button class="btn sm" data-act="weekday-hours" data-date="${date}" aria-label="${wdName(dow(date), 'long')} study hours">${wdName(dow(date), 'short')}</button>`;
+    })}</div>`)}
     ${setRow(t('Calendar hours'), t('The part of the day shown in the week view.'), html`<div class="row" style="gap:6px"><select class="select" style="width:96px" data-change="set-num" data-k="dayStart">${options(Array.from({ length: 13 }, (_, i) => [i, pad(i) + ':00']), s.dayStart)}</select><span class="faint">–</span><select class="select" style="width:96px" data-change="set-num" data-k="dayEnd">${options(Array.from({ length: 9 }, (_, i) => [16 + i, pad(16 + i) + ':00']), s.dayEnd)}</select></div>`)}
   </section>
   <section class="card pad set">
@@ -53,6 +57,7 @@ function settingsStudy() {
   ${termsEditor()}
   ${daysOffEditor()}`;
 }
+ACT['weekday-hours'] = btn => openStudyHours(btn.dataset.date, true, requestRender);
 function termsEditor() {
   const ts = state.terms.slice().sort((a, b) => a.start.localeCompare(b.start)), now = currentTerm();
   return html`<section class="card pad set">
