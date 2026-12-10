@@ -39,17 +39,21 @@ function decksHome() {
   : html`<div class="card">${emptyState('cards', t('No decks yet'), t('Make a deck for vocabulary, formulas or dates. You can paste a whole list — one “term - definition” per line.'), html`<div class="row"><button class="btn primary" data-act="new-deck">${icon('plus', 16)}${t('New deck')}</button><button class="btn" data-act="import-cards">${t('Paste a list')}</button></div>`)}</div>`}`;
 }
 
+function matchingDeckCards(cards, query) {
+  const text = query.trim().toLowerCase();
+  return text ? cards.filter(card => card.front.toLowerCase().includes(text) || card.back.toLowerCase().includes(text)) : cards;
+}
+
 function deckPage(deck) {
   const all = deckCards(deck.id), st = deckStats(all), n = dueCount(deck.id);
-  const q = ui.cards.q.trim().toLowerCase();
-  const list = q ? all.filter(c => c.front.toLowerCase().includes(q) || c.back.toLowerCase().includes(q)) : all;
+  const list = matchingDeckCards(all, ui.cards.q);
   return html`
   <div class="page-head">
     <div><a class="btn sm ghost" href="#/cards" style="margin-left:-10px">${icon('left', 14)}${t('All decks')}</a>
       <h1 class="h1" style="margin-top:4px">${deck.name}</h1><div class="sub row wrap" style="gap:8px">${subjChip(deck.subjectId)}<span>${nt(st.total, 'card', 'cards')}</span>${n ? html`<span>· ${n} ${t('to review')}</span>` : ''}</div></div>
     <div class="row wrap">
-      <button class="btn icon" data-act="deck-menu" data-id="${deck.id}">${icon('more', 16)}</button>
-      <button class="btn" data-act="import-cards" data-deck="${deck.id}">${icon('upload', 16)}<span class="hide-m">${t('Paste a list')}</span></button>
+      <button class="btn icon" aria-label="Deck options" data-act="deck-menu" data-id="${deck.id}">${icon('more', 16)}</button>
+      <button class="btn" aria-label="Paste a list of cards" data-act="import-cards" data-deck="${deck.id}">${icon('upload', 16)}<span class="hide-m">${t('Paste a list')}</span></button>
       <button class="btn" data-act="new-card" data-deck="${deck.id}">${icon('plus', 16)}${t('Add card')}</button>
       <button class="btn primary" data-act="study" data-deck="${deck.id}" ${n ? '' : raw('disabled')}>${icon('play', 14)}${n ? t('Study {n}', { n }) : t('Nothing due')}</button>
     </div>
@@ -59,11 +63,81 @@ function deckPage(deck) {
     ${st.total && !n && st.fresh ? html`<div class="row small muted" style="margin-top:12px"><span class="grow">${t('Today’s new-card allowance is used up. Want more?')}</span><button class="btn sm soft" data-act="study-ahead" data-deck="${deck.id}">${t('Study 10 more new cards')}</button></div>` : ''}
   </section>
   ${all.length ? html`
-  <div class="quick" style="height:42px;margin-bottom:12px">${icon('search', 16)}<input value="${ui.cards.q}" placeholder="${t('Search cards…')}" data-input="cards-q" data-keep></div>
+  <div class="practice-tools">
+    <div class="quick">${icon('search', 16)}<input value="${ui.cards.q}" aria-label="Search cards in this deck" placeholder="${t('Search cards…')}" data-input="cards-q" data-keep></div>
+    <button class="btn soft" data-act="deck-practice" data-id="${deck.id}" ${list.length ? '' : raw('disabled')}> ${icon('cards', 16)}${list.length ? 'Practise ' + nt(Math.min(5,list.length), 'card', 'cards') : 'Practise cards'}</button>
+  </div>
   <div class="card cardtable">${list.map(c => html`<button class="cardrow" data-key="c-${c.id}" data-act="edit-card" data-id="${c.id}"><span class="trunc">${c.front}</span><span class="trunc muted">${c.back}</span>${cardStatus(c)}</button>`)}
     ${list.length ? '' : html`<div class="empty" style="padding:26px"><p>${t('No cards match.')}</p></div>`}</div>`
   : html`<div class="card">${emptyState('cards', t('This deck is empty'), t('Add cards one by one, or paste a list to create many at once.'), html`<div class="row"><button class="btn primary" data-act="new-card" data-deck="${deck.id}">${icon('plus', 16)}${t('Add card')}</button><button class="btn" data-act="import-cards" data-deck="${deck.id}">${t('Paste a list')}</button></div>`)}</div>`}`;
 }
+
+/* A practice round uses a snapshot of the visible cards and keeps its answers in the dialog. */
+function openCardPractice(deck) {
+  const pool = shuffle(matchingDeckCards(deckCards(deck.id), ui.cards.q)).map(({ front, back }) => ({ front, back }));
+  if (!pool.length) { toast(t('No matching cards to practise.')); return; }
+  let round = pool.splice(0, 5), index = 0, revealed = false, missed = [];
+  openModal({
+    title: t('Quick practice'), cls: 'card-practice',
+    body: '', foot: html`<button type="button" class="btn" data-close>Done</button>`,
+    onMount: el => {
+      const body = $('.modal-body', el), foot = $('.modal-foot', el);
+      function draw() {
+        const card = round[index];
+        if (card) {
+          body.innerHTML = html`<div class="practice-count"><span>${deck.name}</span><b>Card ${index + 1} of ${round.length}</b></div>
+            <progress class="practice-meter" value="${index}" max="${round.length}" aria-label="Cards completed"></progress>
+            <div class="practice-face"><h3 tabindex="-1" class="practice-question" data-practice-prompt>${card.front}</h3>
+              ${revealed ? html`<div class="practice-answer" tabindex="-1"><span>Answer</span><p>${card.back}</p></div>` : ''}</div>`;
+          foot.innerHTML = revealed
+            ? html`<button type="button" class="btn" data-practice="miss">Missed it <kbd class="hide-m">1</kbd></button>
+              <button type="button" class="btn primary" data-practice="recall">Recalled it <kbd class="hide-m">2</kbd></button>`
+            : html`<button type="button" class="btn primary" data-practice="reveal" autofocus>Show answer <kbd class="hide-m">Space</kbd></button>`;
+          (revealed ? $('.practice-answer', body) : $('[data-practice-prompt]', body)).focus({ preventScroll: true });
+        } else {
+          const recalled = round.length - missed.length;
+          body.innerHTML = html`<div class="practice-result"><span>${deck.name}</span>
+            <h3 tabindex="-1">${recalled} of ${round.length} recalled</h3>
+            <p>Practice rounds keep your scheduled review dates intact.</p></div>
+            ${missed.length ? html`<section class="practice-misses"><h4>Missed this round</h4>
+              <ul>${missed.map(c => html`<li>${c.front}</li>`)}</ul></section>` : ''}`;
+          foot.innerHTML = html`<button type="button" class="btn ghost" data-close>Done</button>
+            ${pool.length ? html`<button type="button" class="btn ${missed.length ? '' : 'primary'}" data-practice="next">Next ${nt(Math.min(5,pool.length), 'card', 'cards')}</button>` : ''}
+            ${missed.length ? html`<button type="button" class="btn primary" data-practice="retry">Retry ${nt(missed.length, 'card', 'cards')}</button>` : ''}`;
+          $('h3', body).focus({ preventScroll: true });
+        }
+        if (card && revealed) $('.practice-answer', body).scrollIntoView({ block: 'nearest' });
+        else body.scrollTop = 0;
+      }
+      el.addEventListener('click', event => {
+        const action = event.target.closest('[data-practice]')?.dataset.practice;
+        if (!action) return;
+        if (action === 'reveal') revealed = true;
+        else if (action === 'retry' || action === 'next') {
+          round = action === 'retry' ? missed : pool.splice(0, 5);
+          index = 0; missed = []; revealed = false;
+        } else if (revealed) {
+          if (action === 'miss') missed.push(round[index]);
+          index++; revealed = false;
+        }
+        draw();
+      });
+      el.addEventListener('keydown', event => {
+        if (event.repeat || event.altKey || event.ctrlKey || event.metaKey) return;
+        const keys = { '1': 'miss', '2': 'recall', ' ': 'reveal' };
+        if (event.key === ' ' && event.target.closest('button')) return;
+        const action = keys[event.key];
+        const button = action && foot.querySelector('[data-practice="' + action + '"]');
+        if (button) { event.preventDefault(); button.click(); }
+      });
+      draw();
+    },
+  });
+}
+ACT['deck-practice'] = el => {
+  const deck = byId(state.decks, el.dataset.id);
+  if (deck) openCardPractice(deck);
+};
 
 function studyOverlay() {
   const st = ui.study;

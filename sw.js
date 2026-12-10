@@ -1,8 +1,8 @@
 /* Studyspace Orbit — versioned offline app shell. */
-const CACHE = 'studyspace-orbit-v33';
+const CACHE = 'studyspace-orbit-v34';
 const ASSETS = [
   'index.html', 'manifest.webmanifest',
-  'css/app.css', 'css/views.css', 'css/today-update.css', 'css/exams-update.css',
+  'css/app.css', 'css/views.css', 'css/today-update.css', 'css/exams-update.css', 'css/card-practice.css', 'css/diary-week.css', 'css/grade-plan.css',
   'js/util.js', 'js/i18n.js', 'js/icons.js', 'js/store.js', 'js/ui.js', 'js/filebackup.js', 'js/sync.js', 'js/nlp.js', 'js/srs.js', 'js/sound.js', 'js/timer.js',
   'js/views/today.js', 'js/views/tasks.js', 'js/views/calendar.js', 'js/views/diary.js', 'js/views/focus.js', 'js/views/cards.js', 'js/views/exams.js',
   'js/views/grades.js', 'js/views/subjects.js', 'js/views/insights.js', 'js/views/settings.js',

@@ -105,7 +105,7 @@ function shellHTML(v) {
         <div class="topbar-title">${t(v.title)}</div>
         <div class="grow"></div>
         ${Timer.active() ? html`<button class="btn sm soft ${sidebarHidden ? '' : 'only-m'}" data-act="go" data-to="focus">${icon('timer', 14)}<span data-clock class="num">${Timer.clock()}</span></button>` : ''}
-        <button class="searchbtn" data-act="palette">${icon('search', 16)}<span>${t('Search or jump to…')}</span><kbd>${/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘K' : 'Ctrl K'}</kbd></button>
+        <button class="searchbtn" data-act="palette" aria-label="Search workspace">${icon('search', 16)}<span>${t('Search or jump to…')}</span><kbd>${/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘K' : 'Ctrl K'}</kbd></button>
         <button class="btn icon ghost" data-act="toggle-theme" title="${t('Toggle theme')}">${icon(document.documentElement.dataset.theme === 'dark' ? 'sun' : 'moon', 17)}</button>
         <button class="btn primary" data-act="new-menu">${icon('plus', 16)}<span class="hide-m">${t('New|button')}</span></button>
       </header>
@@ -157,7 +157,7 @@ const readingKey = STORE_KEY + '.reading';
 let detailOrigin = null;
 let restoreView = false;
 function readingContext() {
-  if (route.view === 'diary') return 'diary/' + diaryWeek();
+  if (route.view === 'diary') return 'diary/' + diaryWeek() + (ui.diary.mode === 'homework' ? '/homework/' + (ui.diary.day || 'week') : '');
   if (route.view === 'calendar') return 'calendar/' + (ui.cal.anchor || todayStr());
   if (route.view === 'tasks') return 'tasks/' + ui.tasks.filter + '/' + ui.tasks.layout + '/' + ui.tasks.group;
   return '';
@@ -210,7 +210,7 @@ window.addEventListener('pagehide', () => {
   rememberPlace(detailOrigin || capturePlace());
   try {
     sessionStorage.setItem(readingKey, JSON.stringify({ day: todayStr(), places: [...readingPlaces],
-      diary: ui.diary.anchor, calendar: ui.cal.anchor, filter: ui.tasks.filter, layout: ui.tasks.layout, group: ui.tasks.group }));
+      diary: ui.diary.anchor, diaryMode: ui.diary.mode, diaryDay: ui.diary.day, calendar: ui.cal.anchor, filter: ui.tasks.filter, layout: ui.tasks.layout, group: ui.tasks.group }));
   } catch { /* A private tab can still remember positions while open. */ }
 });
 function loadReadingPlaces() {
@@ -218,7 +218,10 @@ function loadReadingPlaces() {
     const saved = JSON.parse(sessionStorage.getItem(readingKey));
     if (!saved || saved.day !== todayStr() || (SANDBOX && new URLSearchParams(location.search).has('fresh'))) return;
     for (const [, place] of saved.places) rememberPlace(place);
-    ui.diary.anchor = saved.diary; ui.cal.anchor = saved.calendar;
+    ui.diary.anchor = saved.diary;
+    ui.diary.mode = saved.diaryMode === 'homework' ? 'homework' : 'timetable';
+    ui.diary.day = isYmd(saved.diaryDay) ? saved.diaryDay : '';
+    ui.cal.anchor = saved.calendar;
     Object.assign(ui.tasks, { filter: saved.filter, layout: saved.layout, group: saved.group });
   } catch { /* Start with the default view. */ }
 }
@@ -323,12 +326,15 @@ function addQuickTask(text, defaults = {}) {
 }
 
 /* ── command palette ── */
-function paletteItems(q) {
+const PALETTE_SCOPES = ['All', 'Tasks', 'Exams', 'Cards', 'Calendar', 'Grades'];
+const searchText = value => String(value || '').normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase();
+
+function paletteIndex(includeRecords) {
   const items = [];
-  const push = (group, ic, label, run, hint = '') => items.push({ group, ic, label, run, hint });
-  const ql = q.trim().toLowerCase();
-  const match = s => !ql || String(s).toLowerCase().includes(ql);
-  for (const n of [...NAV_VIEWS, ['settings', 'Settings', 'settings']]) if (match(t(n[1])) || match(n[1])) push(t('Go to'), n[2], t(n[1]), () => go(n[0]));
+  const push = (scope, group, ic, label, run, hint = '', details = '') => {
+    items.push({ scope, group, ic, label, run, hint, name: searchText(label), text: searchText([label, hint, details].join(' ')) });
+  };
+  for (const n of [...NAV_VIEWS, ['settings', 'Settings', 'settings']]) push('All', t('Go to'), n[2], t(n[1]), () => go(n[0]));
   const acts = [
     ['timer', 'Start a focus session', () => Timer.requestFocus()],
     ['sparkles', 'Auto-plan my week', () => { go('calendar'); openAutoPlan(); }],
@@ -347,68 +353,126 @@ function paletteItems(q) {
     ['undo', 'Undo last change', () => ACT.undo()],
     ['keyboard', 'Keyboard shortcuts', () => openShortcuts()],
   ];
-  for (const [ic, label, run] of acts) if (match(t(label)) || match(label)) push(t('Actions'), ic, t(label), run);
-  if (ql) {
-    openTasks().filter(x => match(x.title)).forEach(x => push(t('Tasks'), 'tasks', x.title, () => setUI(u => { u.taskOpen = x.id; }), [t('Task'), subjName(x.subjectId), x.due && t('Due {d}', { d: fmtDate(x.due, 'short') })].filter(Boolean).join(' · ')));
-    state.subjects.filter(x => match(x.name)).forEach(x => push(t('Subjects'), x.icon || 'book', x.name, () => go('subjects/' + x.id)));
-    state.exams.filter(x => match(x.title)).forEach(x => push(t('Exams'), 'exam', x.title, () => { if (x.date < todayStr()) ui.exams.past = true; go('exams'); requestAnimationFrame(() => document.querySelector('[data-key="exam-' + CSS.escape(x.id) + '"]')?.scrollIntoView({ block: 'center' })); }, [t('Exam'), subjName(x.subjectId), fmtDate(x.date, 'short')].filter(Boolean).join(' · ')));
-    state.projects.filter(x => match(x.title)).forEach(x => push(t('Projects'), 'folder', x.title, () => go('tasks/project/' + x.id)));
-    state.decks.filter(x => match(x.name)).forEach(x => push(t('Decks'), 'cards', x.name, () => go('cards/' + x.id), [t('Deck'), subjName(x.subjectId)].filter(Boolean).join(' · ')));
-    state.cards.filter(x => match(x.front) || match(x.back)).forEach(x => push(t('Flashcards'), 'cards', x.front, () => go('cards/' + x.deckId), [t('Flashcard'), byId(state.decks, x.deckId)?.name, x.back.slice(0, 40)].filter(Boolean).join(' · ')));
-    state.tasks.filter(x => x.status === 'done' && match(x.title)).forEach(x => push(t('Completed'), 'check', x.title, () => setUI(u => { u.taskOpen = x.id; })));
+  for (const [ic, label, run] of acts) push('All', t('Actions'), ic, t(label), run);
+  if (!includeRecords) return items;
+
+  const hint = (...parts) => parts.filter(Boolean).join(' · ');
+  const day = date => isYmd(date) ? fmtDate(date, 'short') : '';
+  const decks = new Map(state.decks.map(deck => [deck.id,deck]));
+  for (const x of state.tasks) {
+    const done = !isOpen(x), group = done ? 'Completed' : 'Tasks';
+    push('Tasks',group,done ? 'check' : 'tasks',x.title,() => setUI(u => { u.taskOpen = x.id; }),
+      hint(done ? 'Completed task' : 'Task', subjName(x.subjectId), x.due && 'Due ' + day(x.due)),
+      [x.notes, x.due, ...(x.steps || []).map(step => step.title)].join(' '));
   }
-  if (ql) {
-    const rank = item => {
-      const label = item.label.toLowerCase();
-      return label === ql ? 0 : label.startsWith(ql) ? 1 : 2;
-    };
-    // Stable ties keep navigation first. Limit each group after ranking so exact hits survive.
-    items.sort((a, b) => rank(a) - rank(b));
-    const limits = new Map([['Tasks', 6], ['Subjects', 4], ['Exams', 4], ['Projects', 4], ['Flashcards', 5], ['Decks', 4], ['Completed', 3]]);
-    const counts = new Map();
-    const matches = items.filter(item => {
-      const count = (counts.get(item.group) || 0) + 1;
-      counts.set(item.group, count);
-      return count <= (limits.get(item.group) || Infinity);
-    });
-    const p = parseQuick(q);
-    matches.push({ group: t('Create'), ic: 'plus', label: t('Add task “{title}”', { title: p.title || q }), run: () => addQuickTask(q),
-      hint: [p.due && relDay(p.due), p.est && fmtDur(p.est), subjName(p.subjectId)].filter(Boolean).join(' · ') });
-    return matches;
+  for (const x of state.projects) push('Tasks','Projects','folder',x.title,() => go('tasks/project/' + x.id),hint('Project',subjName(x.subjectId)),x.notes);
+  for (const x of state.subjects) push('All','Subjects',x.icon || 'book',x.name,() => go('subjects/' + x.id),'Subject',x.shortName);
+  for (const x of state.exams) {
+    const subject = subjName(x.subjectId);
+    push('Exams','Exams','exam',x.title,() => {
+      if (x.date < todayStr()) ui.exams.past = true;
+      go('exams');
+      requestAnimationFrame(() => document.querySelector('[data-key="exam-' + CSS.escape(x.id) + '"]')?.scrollIntoView({ block: 'center' }));
+    },hint('Exam',subject,day(x.date)),hint(x.notes,x.date,x.room));
+    for (const topic of x.topics || []) push('Exams','Exam topics','note',topic.title,
+      () => openTopicNote(x,topic),hint('Topic', x.title, subject),topic.studyNote);
   }
+  for (const x of state.decks) push('Cards','Decks','cards',x.name,() => go('cards/' + x.id),hint('Deck',subjName(x.subjectId)));
+  for (const x of state.cards) {
+    const deck = decks.get(x.deckId);
+    push('Cards','Flashcards','cards',x.front,() => openCardModal(x),hint('Flashcard',deck?.name,(x.back || '').slice(0,65)),
+      hint(subjName(deck?.subjectId),x.back));
+  }
+  for (const x of state.events) push('Calendar','Study blocks','calendar',x.title || 'Study block',() => openEventModal(x),
+    hint('Study block',subjName(x.subjectId), day(x.date), x.start && x.start + '–' + x.end),x.date);
+  for (const x of state.grades) push('Grades','Grades','star',x.title || 'Grade',() => openGradeModal(x),
+    hint('Grade',subjName(x.subjectId),x.value + '/' + (x.max || state.settings.gradeScale),day(x.date)),hint(x.date,x.kind));
   return items;
 }
+
+function paletteItems(query, scope, index) {
+  const text = searchText(query.trim()), tokens = text.split(/\s+/);
+  const matches = index.filter(item => (scope === 'All' || item.scope === scope) && tokens.every(token => item.text.includes(token)));
+  if (!text) return matches;
+  const rank = item => item.name === text ? 0 : item.name.startsWith(text) ? 1 : item.name.includes(text) ? 2 :
+    tokens.every(token => item.name.includes(token)) ? 3 : 4;
+  matches.sort((a,b) => rank(a) - rank(b));
+  return matches;
+}
+
 function openPalette() {
   if ($('.palette')) return;
-  let items = [], sel = 0;
   const entry = openModal({
     bare: true,
-    body: html`<div class="palette" role="dialog" aria-label="${t('Command palette')}">
-      <div class="palette-input">${icon('search', 19)}<input autofocus autocomplete="off" spellcheck="false" placeholder="${t('Search, jump, or just type a task…')}"><kbd>Esc</kbd></div>
-      <div class="palette-list" id="pal-list"></div>
-      <div class="palette-foot"><span><kbd>↑</kbd> <kbd>↓</kbd> ${t('navigate')}</span><span><kbd>Enter</kbd> ${t('select')}</span><span class="hide-m">${t('Tip: type “essay fri 1h !!” to add a task instantly')}</span></div>
+    body: html`<div class="palette" role="dialog" aria-label="Search workspace">
+      <div class="palette-input">${icon('search', 19)}<input autofocus autocomplete="off" spellcheck="false" role="combobox"
+        aria-label="Search workspace" aria-controls="pal-list" aria-expanded="true" aria-autocomplete="list"
+        placeholder="Search your workspace…"><button type="button" class="btn icon ghost sm" data-close aria-label="Close search">${icon('x',16)}</button></div>
+      <div class="pal-scopes" role="group" aria-label="Search in">${PALETTE_SCOPES.map(scope => html`<button type="button" data-scope="${scope}" aria-pressed="${String(scope === 'All')}">${scope}</button>`)}</div>
+      <div class="palette-list" id="pal-list" role="listbox" aria-label="Search results"></div>
+      <div class="palette-foot"><span data-result-count role="status"></span><button type="button" class="linkbtn" data-more hidden>Show more</button>
+        <span class="hide-m"><kbd>↑</kbd> <kbd>↓</kbd> navigate · <kbd>Enter</kbd> open</span></div>
     </div>`,
     onMount: scrim => {
-      const inp = scrim.querySelector('input'), list = scrim.querySelector('#pal-list');
-      const draw = () => {
-        let group = '';
-        list.innerHTML = items.map((it, i) => {
-          const head = it.group !== group ? `<div class="palette-group">${esc(it.group)}</div>` : '';
-          group = it.group;
-          return head + html`<button type="button" class="palette-item ${i === sel ? 'sel' : ''}" data-i="${i}">${icon(it.ic, 17)}<span class="pal-copy"><span class="trunc">${it.label}</span>${it.hint ? html`<small>${it.hint}</small>` : ''}</span></button>`;
-        }).join('') || `<div class="empty" style="padding:28px"><p>${esc(t('No matches'))}</p></div>`;
-        const s = list.querySelector('.sel'); if (s) s.scrollIntoView({ block: 'nearest' });
+      const input = $('.palette-input input',scrim), list = $('#pal-list',scrim);
+      const more = $('[data-more]',scrim);
+      let items = [], selected = 0, scope = 'All', limit = 24, index, indexedState, indexedAt, indexedRecords;
+      function select(i, scroll) {
+        const old = list.children[selected];
+        old?.classList.remove('sel');
+        old?.setAttribute('aria-selected','false');
+        selected = i;
+        const row = list.children[i];
+        if (!row?.dataset.i) { input.removeAttribute('aria-activedescendant'); return; }
+        row.classList.add('sel');
+        row.setAttribute('aria-selected','true');
+        input.setAttribute('aria-activedescendant',row.id);
+        if (scroll) row.scrollIntoView({block:'nearest'});
+      }
+      function refresh() {
+        const q = input.value.trim(), records = !!q || scope !== 'All';
+        if (indexedState !== state || indexedAt !== state.updatedAt || records !== indexedRecords) {
+          index = paletteIndex(records); indexedState = state; indexedAt = state.updatedAt; indexedRecords = records;
+        }
+        const matches = paletteItems(q,scope,index);
+        items = matches.slice(0,limit);
+        more.hidden = matches.length <= limit;
+        $('[data-result-count]',scrim).textContent = nt(matches.length,'result','results');
+        if (q && scope === 'All') {
+          const parsed = parseQuick(q);
+          if (parsed.title) items.push({ group:'Create', ic:'plus', label:'Add task “' + parsed.title + '”', run:() => addQuickTask(q),
+            hint:[parsed.due && relDay(parsed.due), parsed.est && fmtDur(parsed.est),subjName(parsed.subjectId)].filter(Boolean).join(' · ') });
+        }
+        list.innerHTML = items.length ? items.map((it,i) => html`<div class="palette-item" role="option" id="pal-r-${i}" aria-selected="false" data-i="${i}">
+          ${icon(it.ic,17)}<span class="pal-copy"><span class="trunc">${it.label}</span><small>${it.hint || it.group}</small></span></div>`).join('') :
+          '<div class="empty"><p>No results. Try another word or search in All.</p></div>';
+        select(0,false); list.scrollTop = 0;
+      }
+      input.addEventListener('input', () => { limit = 24; refresh(); });
+      const run = i => {
+        if (indexedState !== state || indexedAt !== state.updatedAt) { refresh(); toast('Workspace changed. Choose from the refreshed results.'); return; }
+        const it = items[i]; if (it) { closeModal(entry); it.run(); }
       };
-      const refresh = () => { items = paletteItems(inp.value); sel = 0; draw(); };
-      const run = i => { const it = items[i]; if (!it) return; closeModal(entry); it.run(); };
-      inp.addEventListener('input', refresh);
-      inp.addEventListener('keydown', e => {
-        if (e.key === 'ArrowDown') { e.preventDefault(); sel = (sel + 1) % Math.max(1, items.length); draw(); }
-        else if (e.key === 'ArrowUp') { e.preventDefault(); sel = (sel - 1 + items.length) % Math.max(1, items.length); draw(); }
-        else if (e.key === 'Enter') { e.preventDefault(); run(sel); }
+      input.addEventListener('keydown', e => {
+        if (e.isComposing || !items.length) return;
+        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+          e.preventDefault(); select((selected + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length,true);
+        } else if (e.key === 'Enter') { e.preventDefault(); run(selected); }
       });
-      list.addEventListener('click', e => { const b = e.target.closest('[data-i]'); if (b) run(+b.dataset.i); });
-      list.addEventListener('mousemove', e => { const b = e.target.closest('[data-i]'); if (b && +b.dataset.i !== sel) { sel = +b.dataset.i; $$('.palette-item', list).forEach((x, i) => x.classList.toggle('sel', i === sel)); } });
+      scrim.addEventListener('click', e => {
+        const filter = e.target.closest('[data-scope]'), row = e.target.closest('[data-i]');
+        if (row) { run(+row.dataset.i); return; }
+        if (filter) {
+          scope = filter.dataset.scope;
+          $$('[data-scope]',scrim).forEach(b => b.setAttribute('aria-pressed',String(b === filter)));
+          limit = 24; refresh(); input.focus();
+        }
+        if (e.target.closest('[data-more]')) {
+          const firstNew = limit;
+          limit += 24; refresh(); input.focus(); select(firstNew,true);
+        }
+      });
+      list.addEventListener('mousemove', e => { const row = e.target.closest('[data-i]'); if (row && +row.dataset.i !== selected) select(+row.dataset.i,false); });
       refresh();
     },
   });

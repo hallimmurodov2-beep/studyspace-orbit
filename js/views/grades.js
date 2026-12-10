@@ -86,16 +86,20 @@ function yearChart(subjectId) {
   </div>`;
 }
 
+function gradeTotals(grades) {
+  return { weight: sum(grades, g => g.weight || 1), points: sum(grades, g => normGrade(g) * (g.weight || 1)) };
+}
+
 /* what the next grade must be to finish the term (or year) with the mark you want */
 function needCalc(subjectId, range) {
   const scale = state.settings.gradeScale, ints = integerScale();
   const gs = state.grades.filter(g => g.subjectId === subjectId && inRange(g, range));
-  const W = sum(gs, g => g.weight || 1), S = sum(gs, g => normGrade(g) * (g.weight || 1));
+  const {weight: W, points: S} = gradeTotals(gs);
   const avg = W ? S / W : null;
   const cur = avg == null ? null : ints ? roundMark(avg) : Math.round(avg);
   const defWant = cur == null ? (ints ? scale - 1 : 85) : Math.min(scale, ints ? cur + 1 : Math.ceil((avg + 1) / 5) * 5);
   const goal = range.id ? goalOf(subjectId, range.id) : null;
-  const want = clamp(+(goal ?? defWant) || defWant, lowestMark() || 1, scale);
+  const want = clamp(goal ?? defWant, lowestMark(), scale);
   const w = +(ui.grades['w_' + subjectId] || 1);
   /* half-up rounding: a mark of 9 needs an average of at least 8.5 */
   const threshold = ints ? want - 0.5 : want;
@@ -103,8 +107,8 @@ function needCalc(subjectId, range) {
   let verdict, tone = '';
   if (!gs.length) verdict = t('Add a grade first.');
   else if (need > scale + 1e-9) {
-    const n = threshold >= scale ? Infinity : Math.ceil((threshold * W - S) / (scale - threshold) - 1e-9);
-    verdict = isFinite(n) && n <= 12 ? t('One grade is not enough — you need {n} top marks ({s}) in a row.', { n, s: scale }) : t('A {m} is out of reach this term — but every top mark still pulls your average up.', { m: want });
+    const n = threshold >= scale ? Infinity : Math.ceil((threshold * W - S) / ((scale - threshold) * w) - 1e-9);
+    verdict = Number.isFinite(n) ? t('{n} top marks of {s} at weight ×{w} would reach your goal.', { n, s: scale, w }) : t('A top score would bring your average closer to {m}.', { m: want });
     tone = 'warn';
   } else if (need <= lowestMark() + 1e-9) { verdict = t('You are safe — any grade keeps you at {m} or above.', { m: want }); tone = 'ok'; }
   else verdict = t('You need at least {n} on the next one.', { n: ints ? Math.ceil(need - 1e-9) : Math.ceil(need) });
@@ -117,6 +121,7 @@ function needCalc(subjectId, range) {
       <label class="row small" style="gap:8px">${t('Next grade counts')}<select class="select" style="width:74px" data-change="need-weight" data-id="${subjectId}">${options([[1, '×1'], [2, '×2'], [3, '×3']], w)}</select></label>
     </div>
     <div class="need-out ${tone}">${verdict}</div>
+    <button class="btn sm" style="align-self:flex-start" data-act="grade-forecast" data-s="${subjectId}" data-term="${range.id}">${icon('chart', 14)}Try upcoming scores</button>
     <div class="tiny faint">${goal != null ? html`${icon('target', 11, 'inl')} ${t('Saved as your goal for {term}.', { term: t(range.name) })} <button class="linkbtn" data-act="goal-clear" data-id="${subjectId}" data-term="${range.id}">${t('Remove')}</button>` : t('Pick a mark to save it as your goal for {term}.', { term: t(range.name) })}</div>
   </div>`;
 }
@@ -180,7 +185,7 @@ VIEWS.grades = {
     return html`
     <div class="page-head ${year ? 'no-print' : ''}">
       <div><h1 class="h1">${t('Grades')}</h1><div class="sub">${t('{n}-point scale', { n: scale === 100 ? 100 : scale })} · ${year ? t('whole year') : html`${range.name}, ${fmtDate(range.start, 'short')} – ${fmtDate(range.end, 'short')}${daysLeft != null ? html` · <b>${t('{n} left', { n: nt(daysLeft, 'day', 'days') })}</b>` : ''}`}${goalSts.length ? html` · <button class="linkbtn" data-act="goals" data-id="${range.id}">${t('goals {a} of {b} on track', { a: goalsMet, b: goalSts.length })}</button>` : ''} · <a href="#/settings/study" style="color:var(--accent);font-weight:600">${t('change')}</a></div></div>
-      <div class="row wrap no-print">${year ? html`<button class="btn hide-m" data-act="diary-print">${icon('download', 16)}${t('Print')}</button>` : html`<button class="btn" data-act="goals" data-id="${range.id}">${icon('target', 16)}${t('Goals')}</button>`}<button class="btn" data-act="term-marks" data-id="${year ? '' : range.id}">${icon('layers', 16)}${t('Term marks')}</button><button class="btn primary" data-act="new-grade">${icon('plus', 16)}${t('Add grade')}</button></div>
+      <div class="row wrap no-print">${!year && state.subjects.length ? html`<button class="btn" data-act="grade-forecast" data-term="${range.id}">${icon('chart', 16)}Grade forecast</button>` : ''}${year ? html`<button class="btn hide-m" data-act="diary-print">${icon('download', 16)}${t('Print')}</button>` : html`<button class="btn" data-act="goals" data-id="${range.id}">${icon('target', 16)}${t('Goals')}</button>`}<button class="btn" data-act="term-marks" data-id="${year ? '' : range.id}">${icon('layers', 16)}${t('Term marks')}</button><button class="btn primary" data-act="new-grade">${icon('plus', 16)}${t('Add grade')}</button></div>
     </div>
     ${termPicker(range)}
     ${hasData ? html`
@@ -370,3 +375,96 @@ ACT['grade-term'] = el => setUI(u => { u.grades.term = el.dataset.id; });
 ON.change['need-target'] = el => { const v = parseFloat(el.value.replace(',', '.')); if (!isFinite(v) || !el.dataset.term) return; commit(s => { (s.goals[el.dataset.id] ||= {})[el.dataset.term] = clamp(v, 0, s.settings.gradeScale); }); };
 ACT['goal-clear'] = el => commit(s => { const g = s.goals[el.dataset.id]; if (g) { delete g[el.dataset.term]; if (!Object.keys(g).length) delete s.goals[el.dataset.id]; } });
 ON.change['need-weight'] = el => setUI(u => { u.grades['w_' + el.dataset.id] = +el.value; });
+
+/* Forecasts only use the inputs in this dialog. Recorded grades still supply the baseline. */
+function openGradeForecast(subjectId, termId) {
+  const term = byId(state.terms, termId);
+  if (!term || !state.subjects.length) return;
+  const scale = state.settings.gradeScale;
+  const score = value => value == null ? '—' : String(Number(value.toFixed(2)));
+  let rowNumber = 0;
+  const trialRow = () => {
+    const n = ++rowNumber;
+    return html`<fieldset class="forecast-row">
+      <legend>Assessment ${n}</legend>
+      <label class="field">Score<input type="number" class="input" min="0" step="any" inputmode="decimal" placeholder="0" data-score></label>
+      <label class="field">Out of<input type="number" class="input" min="0" step="any" inputmode="decimal" value="${scale}" data-max></label>
+      <label class="field">Weight<select class="select" data-weight>${options([[1,'×1'],[2,'×2'],[3,'×3']], 1)}</select></label>
+      <button class="btn icon ghost" type="button" data-remove aria-label="Remove assessment ${n}">${icon('x', 15)}</button>
+    </fieldset>`;
+  };
+  openModal({
+    title: t('Grade forecast'), cls: 'grade-forecast',
+    body: html`<div class="forecast-context"><span>${t(term.name)}</span><span>${scale}-point scale</span></div>
+      <div class="form-grid">
+        <label class="field">Subject<select class="select" name="forecastSubject">${subjectOptions(subjectId, false)}</select></label>
+        <label class="field">${integerScale() ? 'Trial term goal' : 'Trial average goal'}<input class="input" name="forecastGoal" type="number" step="1" min="${lowestMark()}" max="${scale}" placeholder="Optional"></label>
+      </div>
+      <div class="forecast-result"><div class="forecast-values">
+        <div><span>Current average</span><strong class="num" data-current>—</strong></div>${icon('arrow', 18)}
+        <div><span>Projected average</span><strong class="num" data-projected>—</strong></div></div>
+        <p class="small" role="status" data-verdict></p></div>
+      <div data-forecast-rows>${trialRow()}</div>
+      <button type="button" class="btn sm" data-add-trial>${icon('plus',14)}Add assessment</button>`,
+    foot: html`<span class="left small muted">Trial scores are discarded on close.</span><button class="btn primary" data-close type="button">Done</button>`,
+    onMount: el => {
+      const form = el.querySelector('form'), subject = form.elements.forecastSubject, goal = form.elements.forecastGoal;
+      const list = el.querySelector('[data-forecast-rows]'), result = el.querySelector('[data-projected]'), verdict = el.querySelector('[data-verdict]');
+      const readGoal = () => { goal.value = goalOf(subject.value, term.id) ?? ''; };
+      function update() {
+        const recorded = state.grades.filter(g => g.subjectId === subject.value && inRange(g, term));
+        const base = gradeTotals(recorded), current = base.weight ? base.points / base.weight : null;
+        el.querySelector('[data-current]').textContent = score(current);
+        const trials = [];
+        let invalid = false;
+        for (const row of list.children) {
+          const points = row.querySelector('[data-score]'), outOf = row.querySelector('[data-max]');
+          const used = points.value !== '' || points.validity.badInput;
+          const valid = !used || (Number.isFinite(points.valueAsNumber) && points.valueAsNumber >= 0 &&
+            outOf.valueAsNumber > 0 && points.valueAsNumber <= outOf.valueAsNumber);
+          points.setAttribute('aria-invalid', String(!valid));
+          outOf.setAttribute('aria-invalid', String(used && !(outOf.valueAsNumber > 0)));
+          if (!valid) invalid = true;
+          else if (used) trials.push({value:points.valueAsNumber, max:outOf.valueAsNumber, weight:+row.querySelector('[data-weight]').value});
+        }
+        const proposed = gradeTotals(trials);
+        const average = !invalid && trials.length ? (base.points + proposed.points) / (base.weight + proposed.weight) : null;
+        result.textContent = score(average);
+        const official = officialMark(subject.value, term.id);
+        const rounded = roundMark(average);
+        const details = [];
+        if (invalid) details.push('Enter a score from zero to its maximum. The maximum must be greater than zero.');
+        else if (average == null) details.push('Enter a possible score to preview your average.');
+        else {
+          if (current != null) {
+            const delta = average - current;
+            details.push(Math.abs(delta) < .005 ? 'Average holds steady.' : `Average ${delta > 0 ? 'rises' : 'falls'} by ${score(Math.abs(delta))}.`);
+          }
+          if (integerScale() && official == null) details.push(`Estimated term mark is ${rounded}.`);
+        }
+        if (official != null) details.push(`Official term mark is ${official}.`);
+        if (!goal.validity.valid) details.push(`Choose a whole-number goal from ${lowestMark()} to ${scale}.`);
+        else if (goal.value !== '' && average != null) {
+          const value = official ?? (integerScale() ? rounded : average);
+          details.push(`${official != null ? 'Official mark' : 'Projection'} ${value + 1e-9 >= goal.valueAsNumber ? 'meets' : 'falls short of'} your goal of ${goal.valueAsNumber}.`);
+        }
+        verdict.textContent = details.join(' ');
+      }
+      el.addEventListener('input', update);
+      subject.addEventListener('change', () => { readGoal(); update(); });
+      el.addEventListener('click', e => {
+        if (e.target.closest('[data-add-trial]')) {
+          list.insertAdjacentHTML('beforeend', String(trialRow()));
+          list.lastElementChild.querySelector('[data-score]').focus();
+        } else if (e.target.closest('[data-remove]')) {
+          const row = e.target.closest('.forecast-row'), next = row.nextElementSibling || row.previousElementSibling;
+          row.remove();
+          (next?.querySelector('[data-score]') || el.querySelector('[data-add-trial]')).focus();
+        } else return;
+        update();
+      });
+      readGoal(); update();
+    },
+  });
+}
+ACT['grade-forecast'] = el => openGradeForecast(el.dataset.s || ui.grades.open || state.subjects[0]?.id, el.dataset.term);

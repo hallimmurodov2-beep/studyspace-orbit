@@ -18,24 +18,24 @@ function diaryDayData(date) {
   return { date, rows, other: due.filter(x => !usedT.has(x.id)), otherMarks: marks.filter(g => !usedG.has(g.id)), exams: state.exams.filter(e => e.date === date), off: dayOff(date), cancelled: cancelledOn(date) };
 }
 
-function diaryTask(x) {
+function diaryTask(x, action = 'toggle-task') {
   const done = x.status === 'done';
   return html`<div class="dy-task ${done ? 'done' : ''}" data-key="dyt-${x.id}">
-    <button class="check sq p${x.priority} ${done ? 'done' : ''}" data-act="toggle-task" data-id="${x.id}" aria-label="${done ? t('Mark as not done') : t('Mark as done')}">${icon('check', 11)}</button>
+    <button class="check sq p${x.priority} ${done ? 'done' : ''}" data-act="${action}" data-id="${x.id}" aria-label="${t(done ? 'Reopen {name}' : 'Complete {name}', { name: x.title })}">${icon('check', 11)}</button>
     <button class="dy-title" data-act="open-task" data-id="${x.id}">${x.title}</button>
   </div>`;
 }
 const diaryMark = g => html`<button class="dy-g" data-act="edit-grade" data-id="${g.id}" title="${g.title || ''}">${gradeBadge(g.value, g.max)}</button>`;
 
-function diaryDay(date) {
-  const d = diaryDayData(date), today = todayStr();
+function diaryDay(d) {
+  const { date } = d, today = todayStr();
   const tasks = [...d.rows.flatMap(r => r.hw), ...d.other], done = tasks.filter(x => x.status === 'done').length;
   const adding = (subjectId) => ui.diary.add === date + '|' + subjectId;
   const hwCell = (subjectId, list, canAdd, lessonId = '') => {
     const next = lessonId && nextLessonDate(subjectId, date);
     const assigned = lessonId ? state.tasks.filter(x => x.assignedOn === date && x.assignedLessonId === lessonId && x.due !== date) : [];
     return html`<div class="dy-hw ${list.length ? 'has' : ''}">
-      ${list.map(diaryTask)}
+      ${list.map(task => diaryTask(task))}
       ${assigned.map(x => html`<div class="dy-assigned">${diaryTask(x)}<small>${x.due ? t('Due {d}', {d:fmtDate(x.due,'short')}) : t('No due date')}</small></div>`)}
       ${adding(subjectId) && canAdd ? html`<form class="dy-form" data-keep data-key="hw-${date}-${lessonId}" data-submit="diary-hw" data-keydown="diary-hw-key" data-subject="${subjectId}" data-date="${date}" data-lesson="${lessonId}" data-default-due="${next || date}">
         <input name="q" data-input="diary-parse-date" aria-label="${t('Homework')}" required autocomplete="off" placeholder="${t('Homework…')}">
@@ -71,15 +71,51 @@ function diaryDay(date) {
   </section>`;
 }
 
+function diaryHomeworkWeek(days, tasks) {
+  const open = tasks.filter(isOpen);
+  const grouped = groupBy(sortTasks(open), task => task.due);
+  const selected = days.includes(ui.diary.day) ? ui.diary.day : '';
+  const dates = selected ? [selected] : days.filter(d => grouped.has(d));
+  const selectedDays = ['', ...days];
+  return html`<section class="card pad diary-homework">
+    <div class="card-head"><h2 class="h2">Homework to finish</h2>
+      <label class="dy-jump no-print">Go to date<input type="date" class="input" aria-label="Go to date" data-change="diary-jump" value="${selected}"></label>
+    </div>
+    <div class="dy-week-strip no-print" role="group" aria-label="Open homework by due date">
+      ${selectedDays.map(date => {
+        const count = date ? (grouped.get(date) || []).length : open.length;
+        const label = date ? fmtDate(date, 'long') : 'Whole week';
+        return html`<button type="button" data-key="filter-${date || 'week'}" data-act="diary-homework-day" data-date="${date}"
+          aria-pressed="${String(date === selected)}" aria-label="${label} · ${nt(count, 'open task', 'open tasks')}">
+          <span>${date ? wdName(dow(date),'short') : 'Week'}</span><b>${count}</b></button>`;
+      })}
+    </div>
+    ${dates.map(date => {
+      const list = grouped.get(date) || [];
+      return html`<section class="dy-work-day" data-key="homework-${date}" data-work-date="${date}">
+        <div class="dy-work-head"><h3>${fmtDate(date, 'long')}</h3>
+          <div class="row no-print"><button class="btn sm ghost" data-act="diary-show-day" data-date="${date}">View day</button>
+            <button class="btn sm" data-act="diary-add-due" data-date="${date}" aria-label="Add homework due ${fmtDate(date, 'long')}">${icon('plus',13)} Add homework</button></div>
+        </div>
+        ${list.length ? list.map(task => html`<div class="dy-work-row" data-key="work-${task.id}">
+          ${diaryTask(task, 'diary-complete')}<div class="dy-work-meta">${subjChip(task.subjectId)}${task.est ? html`<span>${fmtDur(task.est)}</span>` : ''}</div>
+        </div>`) : html`<p class="small muted">No open homework due this day.</p>`}
+      </section>`;
+    })}
+    ${dates.length ? '' : html`<p class="small muted dy-week-empty">No open homework due this week. Choose a day to add an assignment.</p>`}
+  </section>`;
+}
+
 VIEWS.diary = {
   title: 'Diary', icon: 'diary',
   render() {
     const ws = diaryWeek(), today = todayStr();
-    let days = Array.from({ length: 7 }, (_, i) => addDays(ws, i));
-    const busy = d => lessonsOn(d).length || state.tasks.some(x => x.due === d) || state.grades.some(g => g.date === d) || state.exams.some(e => e.date === d);
-    days = days.filter((d, i) => i < 5 || busy(d));                         // weekend days only when something is on them
-    const data = days.map(diaryDayData);
-    const tasks = data.flatMap(d => [...d.rows.flatMap(r => r.hw), ...d.other]), done = tasks.filter(x => x.status === 'done').length;
+    const days = Array.from({ length: 7 }, (_, i) => addDays(ws, i));
+    const tasks = state.tasks.filter(x => x.due >= ws && x.due <= days[6]);
+    const done = tasks.filter(x => x.status === 'done').length;
+    const homework = ui.diary.mode === 'homework';
+    const data = homework ? [] : days.map(diaryDayData).filter((d, i) =>
+      i < 5 || d.rows.length || d.other.length || d.otherMarks.length || d.exams.length || d.off || d.cancelled.length || d.date === ui.diary.day);
     const marks = state.grades.filter(g => g.date >= ws && g.date <= addDays(ws, 6));
     const avg = marks.length ? sum(marks, normGrade) / marks.length : null;
     const thisWeek = ws === weekStart(today), tr = termOf(ws) || termOf(addDays(ws, 6));
@@ -88,24 +124,62 @@ VIEWS.diary = {
       <div><h1 class="h1">${t('Diary')}</h1><div class="sub">${thisWeek ? t('This week') : `${fmtDate(ws, 'short')} – ${fmtDate(addDays(ws, 6), 'short')}`}${tr ? html` · ${t(tr.name)}` : ''} · ${tasks.length ? t('homework {a} of {b} done', { a: done, b: tasks.length }) : t('no homework written down')}${avg != null ? html` · ${nt(marks.length, 'grade', 'grades')}, ${t('average')} <b class="num">${fmtGrade(avg)}</b>` : ''}</div></div>
       <div class="row wrap no-print">
         <button class="btn icon" data-act="diary-nav" data-d="-1" aria-label="${t('Previous')}">${icon('left', 16)}</button>
-        <button class="btn" data-act="diary-nav" data-d="0" ${thisWeek ? raw('disabled') : ''}>${t('This week')}</button>
+        <button class="btn" data-act="diary-nav" data-d="0">${t('Today')}</button>
         <button class="btn icon" data-act="diary-nav" data-d="1" aria-label="${t('Next')}">${icon('right', 16)}</button>
         <button class="btn hide-m" data-act="diary-print">${icon('download', 16)}${t('Print')}</button>
       </div>
     </div>
+    <div class="dy-view-switch seg no-print" role="group" aria-label="Diary view">
+      <button class="${homework ? '' : 'on'}" aria-pressed="${String(!homework)}" data-act="diary-mode" data-mode="timetable">${icon('diary',14)} Timetable</button>
+      <button class="${homework ? 'on' : ''}" aria-pressed="${String(homework)}" data-act="diary-mode" data-mode="homework">${icon('tasks',14)} Homework</button>
+    </div>
+    ${homework ? diaryHomeworkWeek(days, tasks) : html`
     ${!state.lessons.length ? html`<div class="card" style="margin-bottom:16px">${emptyState('diary', t('Add your timetable first'), t('The diary lists each day’s classes with a place for the homework and the mark, like the paper one.'), html`<div class="row wrap" style="justify-content:center"><button class="btn primary" data-act="paste-timetable">${icon('list', 16)}${t('Paste timetable')}</button><a class="btn" href="#/settings/timetable">${t('Set up timetable')}</a></div>`)}</div>` : ''}
-    ${state.lessons.length || tasks.length ? html`<div class="diary">${days.map(diaryDay)}</div>
-    <div class="hint no-print" style="margin-top:12px">${t('Homework sits on the day it is due. Tap a subject for the class sheet, + to write homework or a mark.')}</div>` : ''}`;
+    ${state.lessons.length || tasks.length || marks.length || data.some(d => d.date === ui.diary.day || d.exams.length || d.off || d.cancelled.length) ? html`<div class="diary">${data.map(diaryDay)}</div>
+    <div class="hint no-print" style="margin-top:12px">${t('Homework sits on the day it is due. Tap a subject for the class sheet, + to write homework or a mark.')}</div>` : ''}`}`;
   },
   after() {
-    if (ui.diary.seen === route) return;                                    // once per visit: on a phone, start at today
-    ui.diary.seen = route;
-    const el = $('.dy-day.today');
-    if (el && innerWidth <= 760) el.scrollIntoView({ block: 'start' });
+    if (ui.diary.scrollDay) {
+      const date = ui.diary.scrollDay;
+      delete ui.diary.scrollDay;
+      const day = $(`.dy-day[data-date="${date}"]`);
+      if (day) { day.tabIndex = -1; day.focus({ preventScroll: true }); day.scrollIntoView({ block: 'start' }); }
+    }
   },
 };
 
-ACT['diary-nav'] = el => { const d = +el.dataset.d; setUI(u => { u.diary.anchor = d === 0 ? '' : addDays(diaryWeek(), d * 7); u.diary.add = ''; }); };
+ACT['diary-mode'] = el => setUI(u => { u.diary.mode = el.dataset.mode; u.diary.add = ''; });
+ACT['diary-homework-day'] = el => setUI(u => { u.diary.day = el.dataset.date; });
+ACT['diary-complete'] = el => {
+  const task = byId(state.tasks, el.dataset.id);
+  if (!task || !isOpen(task)) return;
+  const buttons = $$('[data-act="diary-complete"]'), index = buttons.indexOf(el);
+  const returnFocus = el === document.activeElement;
+  completeTask(task);
+  if (returnFocus) queueMicrotask(() => {
+    const remaining = $$('[data-act="diary-complete"]');
+    (remaining[Math.min(index, remaining.length - 1)] || $('.dy-week-strip [aria-pressed="true"]'))?.focus({ preventScroll: true });
+  });
+};
+ACT['diary-add-due'] = el => openQuickAdd('', { due: el.dataset.date });
+ACT['diary-show-day'] = el => setUI(u => {
+  u.diary.mode = 'timetable'; u.diary.day = el.dataset.date; u.diary.scrollDay = el.dataset.date;
+});
+ON.change['diary-jump'] = el => {
+  const date = el.value;
+  if (!date) { setUI(u => { u.diary.day = ''; }); return; }
+  if (isYmd(date)) setUI(u => { u.diary.day = date; u.diary.anchor = date; });
+};
+ACT['diary-nav'] = el => {
+  const shift = +el.dataset.d * 7;
+  setUI(u => {
+    const selected = u.diary.day;
+    u.diary.anchor = shift ? addDays(diaryWeek(), shift) : '';
+    u.diary.day = shift ? (selected ? addDays(selected, shift) : '') : todayStr();
+    if (!shift && u.diary.mode !== 'homework') u.diary.scrollDay = todayStr();
+    u.diary.add = '';
+  });
+};
 ACT['diary-print'] = () => window.print();
 ACT['diary-day-menu'] = el => {
   const date = el.dataset.date, off = dayOff(date), changed = !!state.changes[date];

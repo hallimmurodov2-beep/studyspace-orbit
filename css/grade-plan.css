@@ -1,0 +1,16 @@
+.grade-forecast { width: min(540px, 100%); }
+.forecast-context { display: flex; flex-wrap: wrap; gap: 10px; font-size: 13px; color: var(--text-2); }
+.forecast-context span + span { border-inline-start: 1px solid var(--line-2); padding-inline-start: 10px; }
+.forecast-result { background: color-mix(in srgb, var(--accent) 6%, var(--surface-2)); border: 1px solid var(--line); border-radius: var(--r); padding: 16px; }
+.forecast-values { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 16px; align-items: center; }
+.forecast-values div { display: grid; gap: 3px; }
+.forecast-values span { color: var(--text-2); font-size: 12px; }
+.forecast-values strong { font-size: clamp(22px, 4vw, 30px); line-height: 1.15; }
+.forecast-values [data-projected] { color: var(--accent); }
+.forecast-result p { margin: 12px 0 0; }
+.forecast-row { display: grid; min-width: 0; grid-template-columns: repeat(3, minmax(0, 1fr)) auto; align-items: end; gap: 6px; padding: 6px 0 12px; border: 0; margin: 0; }
+.forecast-row legend { font-weight: 650; font-size: 14px; }
+.forecast-row .field, .forecast-row input, .forecast-row select { min-width: 0; width: 100%; }
+.forecast-row [aria-invalid=true] { border-color: var(--danger); }
+.grade-forecast [data-add-trial] { align-self: flex-start; }
+.grade-forecast .modal-foot { flex-wrap: wrap; }
