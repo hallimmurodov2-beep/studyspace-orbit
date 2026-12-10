@@ -838,3 +838,18 @@ textarea.tp-bells { font-family: var(--mono); font-size: 12.5px; }
   .week-columns { display:block; }
   .week-column[data-selected=false] { display:none; }
 }
+
+.quick .paste-list { flex-shrink: 0; border-left: 1px solid var(--line); border-radius: 0; }
+.batch-preview { padding: 0; margin: 0; list-style: none; }
+.batch-preview li { display: flex; gap: 10px; align-items: baseline; padding: 11px 2px; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.batch-preview strong { font-size: 14px; }
+.batch-symbol { color: var(--text-2); }
+.batch-preview .row { margin-top: 4px; gap: 5px; }
+
+.history-tools, .history-entry { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
+.history-tools .field { max-width: 100%; }
+.history-day h3 { font-size: 13px; padding: 9px 12px; border-radius: var(--r-sm); background: var(--surface-2); }
+.history-entry { padding: 10px 12px; border-bottom: 1px solid var(--line); }
+.history-entry strong { font-size: 14px; overflow-wrap: anywhere; }
+.history-entry .grow { min-width: 0; flex-basis: 50%; }
+.modal-foot:has([data-history-count]) { flex-wrap: wrap; }

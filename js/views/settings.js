@@ -15,8 +15,8 @@ function settingsProfile() {
   return html`<section class="card pad set">
     <div class="row" style="gap:16px;margin-bottom:8px"><span class="avatar" style="width:56px;height:56px;font-size:22px">${(p.name || 'S').charAt(0).toUpperCase()}</span><div><div class="h2">${p.name || t('Student')}</div><div class="small muted">${t('Member of your own study space since {d}', { d: fmtDate(ymd(new Date(state.createdAt)), 'full') })}</div></div></div>
     ${setRow(t('Name|person'), '', html`<input class="input" style="width:240px" value="${p.name}" data-change="profile" data-k="name" placeholder="${t('Your name')}">`)}
-    ${setRow(t('School'), '', html`<input class="input" style="width:240px" value="${p.school}" data-change="profile" data-k="school">`)}
-    ${setRow(t('Grade / year'), '', html`<input class="input" style="width:120px" value="${p.grade}" data-change="profile" data-k="grade">`)}
+    ${setRow(t('School'), '', html`<input class="input" style="width:240px" value="${p.school}" data-change="profile" data-k="school" aria-label="${t('School')}">`)}
+    ${setRow(t('Grade / year'), '', html`<input class="input" style="width:120px" value="${p.grade}" data-change="profile" data-k="grade" aria-label="${t('Grade / year')}">`)}
   </section>`;
 }
 function settingsLook() {
@@ -154,13 +154,25 @@ function openTimetablePaste() {
 }
 ACT['paste-timetable'] = () => openTimetablePaste();
 
+function offlineAccessRow() {
+  if (SANDBOX || location.protocol === 'file:') return '';
+  const states = {
+    ready: ['Ready for offline use', 'You can reopen this app and keep studying without a connection.', 'ok'],
+    preparing: ['Preparing offline access…', 'Keep this tab open while the app downloads.', ''],
+    failed: ['Offline download incomplete', 'Reopen the app with a connection to finish downloading it.', 'warn'],
+    unavailable: ['Offline access unavailable', 'This browser cannot install an offline copy of the app.', 'warn'],
+  };
+  const [label, hint, color] = states[offlineReadiness];
+  return setRow(t('Offline access'), t(hint), html`<div class="fb-head" role="status" data-offline-readiness><span class="fb-dot ${color}"></span>${t(label)}</div>`);
+}
 function settingsData() {
   const size = (() => { try { return (localStorage.getItem(STORE_KEY) || '').length; } catch (e) { return 0; } })();
   const backups = listBackups().slice().reverse();
   const legacy = findLegacyLocal();
   return html`
   <section class="card pad set">
-    <div class="row" style="gap:12px;align-items:flex-start;margin-bottom:6px"><span class="glyph" style="--c:var(--ok)">${icon('check', 18)}</span><div><div class="h3">${Sync.on ? t('Stored on this device, synced encrypted') : t('Everything stays on this device')}</div><div class="small muted">${Sync.on ? t('No account and no tracking. Your data lives in this browser ({kb} KB) and works offline; an encrypted copy is kept online so your other devices can fetch it.', { kb: Math.max(1, Math.round(size / 1024)) }) : t('No account, no tracking, no network requests. Your data lives in this browser ({kb} KB) and works offline.', { kb: Math.max(1, Math.round(size / 1024)) })}</div></div></div>
+    <div class="row" style="gap:12px;align-items:flex-start;margin-bottom:6px"><span class="glyph" style="--c:var(--ok)">${icon('check', 18)}</span><div><div class="h3">${Sync.on ? t('Stored on this device, synced encrypted') : t('Everything stays on this device')}</div><div class="small muted">${Sync.on ? t('No account and no tracking. This browser holds your workspace ({kb} KB). Your connected devices share an encrypted copy.', { kb: Math.max(1, Math.round(size / 1024)) }) : t('Your workspace uses {kb} KB in this browser. Export a backup to keep a separate copy.', { kb: Math.max(1, Math.round(size / 1024)) })}</div></div></div>
+    ${offlineAccessRow()}
     ${syncRow()}
     ${fileBackupRow()}
     ${setRow(t('Export a backup'), html`${t('One JSON file with everything. Keep a copy somewhere safe, or move it to another device.')} <b>${state.meta.lastExport ? t('Last copy: {d}.', { d: fmtDate(ymd(new Date(state.meta.lastExport)), 'short') }) : FileBackup.covers() ? '' : t('You have not saved a copy yet.')}</b>`, html`<button class="btn" data-act="export">${icon('download', 15)}${t('Export')}</button>`)}

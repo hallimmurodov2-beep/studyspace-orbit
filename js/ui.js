@@ -29,6 +29,22 @@ function openModal({ title, body, foot, cls = '', onSubmit, onClose, onMount, ba
       ${foot ? html`<div class="modal-foot">${foot}</div>` : ''}
     </form>`;
   const entry = { el: scrim, onClose, prevFocus: document.activeElement };
+  const dialog = scrim.querySelector('[role=dialog]');
+  if (dialog) {
+    dialog.tabIndex = -1;
+    dialog.setAttribute('aria-modal', 'true');
+    if (title) dialog.setAttribute('aria-label', title);
+  }
+  scrim.addEventListener('keydown', e => {
+    if (e.key !== 'Tab' || modalStack.at(-1) !== entry) return;
+    const items = [...scrim.querySelectorAll('button, input, textarea, select, a[href], summary, [tabindex]')]
+      .filter(item => item.tabIndex >= 0 && !item.disabled && item.getClientRects().length);
+    const first = items[0], last = items.at(-1);
+    if (!first || (e.shiftKey ? document.activeElement === first : document.activeElement === last)) {
+      e.preventDefault();
+      (e.shiftKey ? last : first)?.focus();
+    }
+  });
   scrim.addEventListener('mousedown', e => { if (e.target === scrim) entry.downOnScrim = true; });
   scrim.addEventListener('mouseup', e => { if (e.target === scrim && entry.downOnScrim) closeModal(entry); entry.downOnScrim = false; });
   scrim.addEventListener('click', e => { if (e.target.closest('[data-close]')) closeModal(entry); });
@@ -40,11 +56,18 @@ function openModal({ title, body, foot, cls = '', onSubmit, onClose, onMount, ba
     if (onSubmit(data, form, e.submitter) !== false) closeModal(entry);
   });
   $('#overlays').appendChild(scrim);
+  const previous = modalStack.at(-1);
+  if (previous) previous.el.inert = true;
+  $('#app').inert = true;
   modalStack.push(entry);
   document.body.style.overflow = 'hidden';
   if (onMount) onMount(scrim, entry);
   const auto = scrim.querySelector('[autofocus]') || scrim.querySelector('input:not([type=hidden]),textarea,select,button.primary');
-  if (auto) setTimeout(() => { auto.focus(); if (auto.select && auto.type !== 'date' && auto.type !== 'time') try { auto.select(); } catch (e) {} }, 30);
+  const focus = auto || dialog;
+  if (focus && modalStack.at(-1) === entry) {
+    focus.focus({ preventScroll: true });
+    if (focus.select && focus.type !== 'date' && focus.type !== 'time') try { focus.select(); } catch (e) {}
+  }
   return entry;
 }
 function closeModal(entry) {
@@ -54,10 +77,12 @@ function closeModal(entry) {
   if (i < 0) return;
   modalStack.splice(i, 1);
   entry.el.remove();
-  if (!modalStack.length) document.body.style.overflow = '';
+  const top = modalStack.at(-1);
+  if (top) top.el.inert = false;
+  else { $('#app').inert = false; document.body.style.overflow = ''; }
   if (entry.onClose) entry.onClose();
   if (typeof detailOrigin !== 'undefined' && detailOrigin) requestRender();
-  if (entry.prevFocus && entry.prevFocus.isConnected) try { entry.prevFocus.focus({ preventScroll: true }); } catch (e) {}
+  if (entry.prevFocus && entry.prevFocus.isConnected && !entry.prevFocus.closest('[inert]')) try { entry.prevFocus.focus({ preventScroll: true }); } catch (e) {}
 }
 function closeAllModals() { while (modalStack.length) closeModal(); }
 

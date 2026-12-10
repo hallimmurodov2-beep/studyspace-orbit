@@ -31,7 +31,7 @@ function mergeObj(b, m, t, theirsNewer) {
 }
 /* lists of records with ids: additions from both sides are kept, a deletion wins only over an untouched record,
    and a record edited on both sides is merged field by field */
-function mergeList(b, m, t, theirsNewer) {
+function mergeList(b, m, t, theirsNewer, mergeRecord = mergeObj) {
   const idOf = x => (x && x.id != null ? String(x.id) : JSON.stringify(x));
   const B = new Map((b || []).map(x => [idOf(x), x])), M = new Map((m || []).map(x => [idOf(x), x])), T = new Map((t || []).map(x => [idOf(x), x]));
   const out = [];
@@ -39,7 +39,7 @@ function mergeList(b, m, t, theirsNewer) {
     const base = B.get(id);
     if (!T.has(id)) { if (base === undefined || !sameJSON(mine, base)) out.push(mine); continue; }     // deleted there: gone unless edited here
     const theirs = T.get(id);
-    out.push(isObj(mine) && isObj(theirs) ? mergeObj(base, mine, theirs, theirsNewer) : pick3(base, mine, theirs, theirsNewer));
+    out.push(isObj(mine) && isObj(theirs) ? mergeRecord(base, mine, theirs, theirsNewer) : pick3(base, mine, theirs, theirsNewer));
   }
   for (const [id, theirs] of T) {
     if (M.has(id)) continue;
@@ -48,10 +48,26 @@ function mergeList(b, m, t, theirsNewer) {
   }
   return out;
 }
+function mergeTopic(base, mine, theirs, theirsNewer) {
+  const topic = mergeObj(base, mine, theirs, theirsNewer);
+  // A rating that matches the old confidence is still a new practice result.
+  if (mine.recalledAt && theirs.recalledAt && mine.recalledAt !== base?.recalledAt && theirs.recalledAt !== base?.recalledAt) {
+    const latest = mine.recalledAt === theirs.recalledAt ? (theirsNewer ? theirs : mine)
+      : (theirs.recalledAt > mine.recalledAt ? theirs : mine);
+    topic.conf = latest.conf;
+    topic.recalledAt = latest.recalledAt;
+  }
+  return topic;
+}
+function mergeExam(base, mine, theirs, theirsNewer) {
+  const exam = mergeObj(base, mine, theirs, theirsNewer);
+  exam.topics = mergeList(base?.topics, mine.topics, theirs.topics, theirsNewer, mergeTopic);
+  return exam;
+}
 function mergeDocs(base, mine, theirs, theirsNewer) {
   const b = base || {}, out = {};
   for (const k of new Set([...Object.keys(mine), ...Object.keys(theirs)])) {
-    if (SYNC_LISTS.includes(k)) out[k] = mergeList(base ? b[k] : null, mine[k], theirs[k], theirsNewer);
+    if (SYNC_LISTS.includes(k)) out[k] = mergeList(base ? b[k] : null, mine[k], theirs[k], theirsNewer, k === 'exams' ? mergeExam : mergeObj);
     else if (SYNC_MAPS.includes(k)) {
       const o = {};
       for (const kk of new Set([...Object.keys(mine[k] || {}), ...Object.keys(theirs[k] || {})])) { const v = mergeObj((b[k] || {})[kk], (mine[k] || {})[kk], (theirs[k] || {})[kk], theirsNewer); if (Object.keys(v).length) o[kk] = v; }

@@ -40,7 +40,7 @@ function srsLabel(card, grade, now = Date.now()) {
   return `${round1(d / 365)}${t('y')}`;
 }
 
-const endOfToday = () => startOfDay() + DAY - 1;
+const endOfToday = () => new Date().setHours(23, 59, 59, 999);
 const deckCards = deckId => state.cards.filter(c => c.deckId === deckId);
 function deckStats(cards) {
   const now = Date.now(), eod = endOfToday();
@@ -62,7 +62,10 @@ function studyQueue(deckId) {
   const fresh = pool.filter(c => c.state === 'new').slice(0, newLeftToday());
   return [...learn, ...review, ...fresh].map(c => c.id);
 }
-const dueCount = deckId => studyQueue(deckId).length;
+function dueCount(deckId) {
+  const stats = deckStats(deckId ? deckCards(deckId) : state.cards);
+  return stats.due + Math.min(stats.fresh, newLeftToday());
+}
 
 /* Paste-to-import: one card per line, "front<TAB>back", "front ; back", "front - back", "front = back", "front :: back" */
 function parseCardLines(text) {

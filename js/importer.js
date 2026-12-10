@@ -111,7 +111,10 @@ function mergePack(pack) {
       const topics = (Array.isArray(x.topics) ? x.topics : []).filter(own).map(tp => ({ id: tp.id, title: str(tp.title, 200), conf: clamp(Math.round(+tp.conf || 0), 0, 3) }));
       upsert(s.exams, { id: x.id, title: str(x.title, 150) || 'Exam', subjectId: subj(x.subjectId), date: x.date, time: isTime(x.time) ? x.time : '', room: str(x.room, 40), notes: str(x.notes), topics },
         (old, nw) => ({ ...old, title: old.title || nw.title, subjectId: nw.subjectId || old.subjectId, date: nw.date, time: old.time || nw.time, notes: nw.notes,
-          topics: [...nw.topics, ...(old.topics || []).filter(tp => !String(tp.id).startsWith(pre))] }));
+          topics: [...nw.topics.map(tp => {
+            const prior = byId(old.topics || [], tp.id);
+            return { ...prior, ...tp, conf: prior?.recalledAt ? prior.conf : tp.conf };
+          }), ...(old.topics || []).filter(tp => !byId(nw.topics, tp.id) && (!String(tp.id).startsWith(pre) || tp.studyNote || tp.recalledAt))] }));
       n.examDate = x.date;
     }
     const exam = id => (s.exams.some(x => x.id === id) ? id : '');

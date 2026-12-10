@@ -177,7 +177,7 @@ VIEWS.tasks = {
         </div>
         ${project ? projectHeader(project) : ''}
         ${f === 'done' ? '' : html`<div>
-          <form class="quick" data-submit="inline-add" data-input="quick-parse" data-due="${defaults.due || ''}" data-subject="${defaults.subject || ''}" data-project="${defaults.project || ''}" data-exam="${defaults.exam || ''}">${icon('plus', 18)}<input name="q" autocomplete="off" placeholder="${exam || project || subject ? t('Add a task to {name}…', { name: title }) : t('Add a task — try “Essay draft fri 1h !!”')}"><kbd class="hide-m">Enter</kbd></form>
+          <form class="quick" data-submit="inline-add" data-input="quick-parse" data-due="${defaults.due || ''}" data-subject="${defaults.subject || ''}" data-project="${defaults.project || ''}" data-exam="${defaults.exam || ''}">${icon('plus', 18)}<input name="q" autocomplete="off" placeholder="${exam || project || subject ? t('Add a task to {name}…', { name: title }) : t('Add a task — try “Essay draft fri 1h !!”')}"><button type="button" class="btn sm ghost paste-list" data-act="paste-assignments" aria-label="Paste a list of assignments">${icon('list', 15)} Paste list</button></form>
           <div class="parsed" id="inline-parsed" data-keep></div>
         </div>`}
         ${board ? taskBoard(list, studyBlocks) : groups.length ? groups.map(g => html`
@@ -338,6 +338,72 @@ ON.input['quick-parse'] = form => {
   box.innerHTML = v.trim() ? parsedChips(parseQuick(v)).map(String).join('') : '';
 };
 document.addEventListener('submit', e => { if (e.target.matches && e.target.matches('form.quick')) { const box = $('#inline-parsed'); if (box) setTimeout(() => { box.innerHTML = ''; }, 0); } });
+
+function assignmentList(text, scope = {}) {
+  const key = task => JSON.stringify([task.title.trim().toLowerCase(), task.due || '', task.subjectId || '',
+    task.projectId || '', task.examId || '', task.repeat || 'none', task.est || 0, task.priority || 0]);
+  const known = new Set(state.tasks.filter(isOpen).map(key));
+  return text.split(/\r?\n/).map(line => line.trim()).filter(Boolean).map(line => {
+    const source = line.replace(/^(?:[-*•]|\d+[.)])\s+/, '').replace(/^\[ \]\s*/, '');
+    const task = parseQuick(source);
+    task.subjectId ||= scope.subject || '';
+    task.due ||= scope.due || '';
+    task.examId = scope.exam || '';
+    task.projectId = scope.project || '';
+    const id = key(task);
+    const reason = !task.title ? 'Needs a title' : known.has(id) ? 'Duplicate' : '';
+    known.add(id);
+    return { task, line, reason };
+  });
+}
+
+function openAssignmentList(scope, initial = '') {
+  const target = byId(state.exams, scope.exam) || byId(state.projects, scope.project) || subjectOf(scope.subject);
+  let preview;
+  function render(form) {
+    preview = assignmentList(form.elements.text.value, scope);
+    const count = preview.filter(row => !row.reason).length;
+    const submit = form.querySelector('[data-add-assignments]');
+    submit.disabled = !count;
+    submit.textContent = count ? 'Add ' + nt(count, 'task', 'tasks') : 'Add tasks';
+    form.querySelector('[data-batch-status]').textContent = preview.length ? nt(count, 'task', 'tasks') + ' ready to add' : '';
+    form.querySelector('[data-batch-preview]').innerHTML = String(html`${preview.map(({task,line,reason}) => html`<li>
+      <span class="batch-symbol">${icon(reason ? 'alert' : 'plus', 15)}</span><div class="grow"><strong>${task.title || line}</strong>
+      <div class="row wrap small muted">${reason || parsedChips(task)}</div></div></li>`)}`);
+  }
+  openModal({
+    title: target ? 'Paste tasks for ' + (target.name || target.title) : 'Paste assignments', cls: 'wide',
+    body: html`<label class="field">One task per line<textarea class="input" name="text" rows="5" autofocus
+      placeholder="Physics worksheet tomorrow 45m !!&#10;Read chapter 4 fri 20m">${initial}</textarea></label>
+      <span class="small muted">Include a due day, subject or duration on each line. Edit the list to change the preview.</span>
+      <strong class="small" role="status" data-batch-status></strong><ul class="batch-preview" data-batch-preview></ul>`,
+    foot: html`<button class="btn ghost" type="button" data-close>Cancel</button><button class="btn primary" data-add-assignments>Add tasks</button>`,
+    onMount: el => {
+      const form = el.querySelector('form');
+      form.elements.text.addEventListener('input', () => render(form));
+      render(form);
+    },
+    onSubmit: (data, form) => {
+      if ((scope.exam && !byId(state.exams,scope.exam)) || (scope.project && !byId(state.projects,scope.project)) ||
+          (scope.subject && !subjectOf(scope.subject))) {
+        toast('The destination has changed. Reopen the list in Tasks.'); return false;
+      }
+      const rows = assignmentList(data.text, scope);
+      if (JSON.stringify(rows) !== JSON.stringify(preview)) { render(form); toast('The task list changed. Review the updated preview.'); return false; }
+      const additions = rows.filter(r => !r.reason).map(r => newTask(r.task));
+      if (!additions.length) return false;
+      commit(s => { s.tasks.push(...additions); });
+      toastUndo(nt(additions.length, 'task', 'tasks') + ' added');
+    },
+  });
+}
+ACT['paste-assignments'] = el => openAssignmentList(el.closest('form').dataset);
+document.addEventListener('paste', e => {
+  const input = e.target.closest?.('form[data-submit="inline-add"] input[name="q"]');
+  if (!input || input.value.trim()) return;
+  const text = e.clipboardData?.getData('text/plain') || '';
+  if (text.trim().includes('\n')) { e.preventDefault(); openAssignmentList(input.form.dataset, text); }
+});
 
 /* ── projects ── */
 function openProjectModal(p) {

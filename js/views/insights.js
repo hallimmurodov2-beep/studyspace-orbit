@@ -1,14 +1,14 @@
 'use strict';
 /* ───────────── Insights: where the time went, and what it bought ───────────── */
 
-function focusChart(from, days) {
+function focusChart(from, days, sessions) {
   const W = 760, H = 330, L = 38, R = 8, T = 12, B = 28;
   const weekly = days > 45;
   const buckets = [];
-  if (weekly) { for (let d = weekStart(from); d <= todayStr(); d = addDays(d, 7)) buckets.push({ from: d, to: addDays(d, 6), label: fmtDate(d, 'short') }); }
+  if (weekly) { for (let d = weekStart(from); d <= todayStr(); d = addDays(d, 7)) buckets.push({ from: d < from ? from : d, to: addDays(d, 6) > todayStr() ? todayStr() : addDays(d, 6), label: fmtDate(d, 'short') }); }
   else for (let i = 0; i < days; i++) { const d = addDays(from, i); buckets.push({ from: d, to: d, label: days <= 10 ? wdName(dow(d), 'short') : String(pd(d).getDate()), date: d }); }
   for (const b of buckets) {
-    const ss = state.sessions.filter(s => s.date >= b.from && s.date <= b.to);
+    const ss = sessions.filter(s => s.date >= b.from && s.date <= b.to);
     b.parts = [...groupBy(ss, s => (subjectOf(s.subjectId) ? s.subjectId : '')).entries()].map(([id, list]) => ({ id, min: sum(list, s => s.min) })).sort((a, b2) => b2.min - a.min);
     b.total = sum(b.parts, p => p.min);
   }
@@ -45,13 +45,15 @@ function heatmap(weeks = 20) {
   const today = todayStr(), start = addDays(weekStart(today), -(weeks - 1) * 7), goal = state.settings.dailyGoal;
   const cell = 15, gap = 4, L = 30, T = 18;
   const cells = [], months = [];
+  const minutesByDay = new Map();
+  for (const s of state.sessions) minutesByDay.set(s.date, (minutesByDay.get(s.date) || 0) + s.min);
   let lastMonth = -1;
   for (let w = 0; w < weeks; w++) {
     const ws = addDays(start, w * 7), m = pd(ws).getMonth();
     if (m !== lastMonth) { months.push({ w, label: fmtDate(ws, 'mon') }); lastMonth = m; }
     for (let d = 0; d < 7; d++) {
       const date = addDays(ws, d); if (date > today) continue;
-      const min = focusMinOn(date);
+      const min = minutesByDay.get(date) || 0;
       const lvl = !min ? 0 : min < goal * 0.34 ? 1 : min < goal * 0.67 ? 2 : min < goal ? 3 : 4;
       cells.push(html`<rect x="${L + w * (cell + gap)}" y="${T + d * (cell + gap)}" width="${cell}" height="${cell}" rx="4" class="hm l${lvl} ${date === today ? 'today' : ''}"><title>${fmtDate(date, 'long')}: ${min ? fmtDur(min) : t('no study')}</title></rect>`);
     }
@@ -67,7 +69,7 @@ function hoursChart(sessions) {
   for (const s of sessions) { const d = new Date(s.at); let m = d.getHours() * 60 + d.getMinutes(), left = s.min; while (left > 0) { const h = Math.floor(m / 60) % 24, take = Math.min(left, 60 - (m % 60)); hrs[h] += take; left -= take; m += take; } }
   const max = Math.max(...hrs, 1), W = 480, H = 150, bw = W / 24;
   const peak = hrs.indexOf(Math.max(...hrs));
-  return { peak: max > 1 ? peak : -1, svg: html`<svg viewBox="0 0 ${W} ${H}" class="chart">${hrs.map((v, h) => html`<rect x="${(h * bw + 3).toFixed(1)}" y="${(H - 22 - v / max * (H - 30)).toFixed(1)}" width="${(bw - 6).toFixed(1)}" height="${Math.max(2, v / max * (H - 30)).toFixed(1)}" rx="3" fill="${h === peak && v ? 'var(--accent)' : 'color-mix(in srgb, var(--accent) 35%, var(--surface-3))'}"><title>${pad(h)}:00 — ${fmtDur(v)}</title></rect>${h % 3 === 0 ? html`<text x="${(h * bw + bw / 2).toFixed(1)}" y="${H - 6}" text-anchor="middle" class="ax">${pad(h)}</text>` : ''}`)}</svg>` };
+  return { peak: hrs[peak] > 0 ? peak : -1, svg: html`<svg viewBox="0 0 ${W} ${H}" class="chart">${hrs.map((v, h) => html`<rect x="${(h * bw + 3).toFixed(1)}" y="${(H - 22 - v / max * (H - 30)).toFixed(1)}" width="${(bw - 6).toFixed(1)}" height="${Math.max(2, v / max * (H - 30)).toFixed(1)}" rx="3" fill="${h === peak && v ? 'var(--accent)' : 'color-mix(in srgb, var(--accent) 35%, var(--surface-3))'}"><title>${pad(h)}:00 — ${fmtDur(v)}</title></rect>${h % 3 === 0 ? html`<text x="${(h * bw + bw / 2).toFixed(1)}" y="${H - 6}" text-anchor="middle" class="ax">${pad(h)}</text>` : ''}`)}</svg>` };
 }
 
 VIEWS.insights = {
@@ -83,8 +85,8 @@ VIEWS.insights = {
     const reviews = sum(Object.entries(state.reviewLog).filter(([d]) => d >= from && d <= today), ([, n]) => n);
     const activeDaysN = new Set(sessions.map(s => s.date)).size;
     const parts = [...groupBy(sessions, s => (subjectOf(s.subjectId) ? s.subjectId : '')).entries()].map(([id, list]) => ({ id, name: id ? subjName(id) : t('No subject'), color: id ? subjColor(id) : 'var(--text-3)', min: sum(list, s => s.min) })).sort((a, b) => b.min - a.min);
-    const hours = hoursChart(sessions);
-    const est = state.tasks.filter(x => x.status === 'done' && x.est && taskLogged(x.id) > 0);
+    const hours = hoursChart(sessions.filter(s => s.kind !== 'manual' && Number.isFinite(s.at) && Number.isFinite(s.min)));
+    const est = done.filter(x => x.est && taskLogged(x.id) > 0);
     const ratio = est.length >= 2 ? sum(est, x => taskLogged(x.id)) / sum(est, x => x.est) : null;
     const rated = sessions.filter(s => s.rating);
     const onTime = done.filter(x => x.due), onTimeN = onTime.filter(x => ymd(new Date(x.doneAt)) <= x.due).length;
@@ -103,12 +105,12 @@ VIEWS.insights = {
       ${tile(t('Streak'), html`${streak()}<span style="font-size:15px;color:var(--text-3)"> ${tn(streak(), 'day', 'days')}</span>`, t('best: {n}', { n: bestStreak() }), 'flame')}
     </div>
     <div class="insight-grid">
-      <section class="card pad span2"><div class="card-head"><h2 class="h2">${days > 45 ? t('Focus time per week') : t('Focus time per day')}</h2><div class="legend hide-m">${parts.slice(0, 5).map(p => html`<span><i class="dot" style="--c:${p.color}"></i>${p.name}</span>`)}</div></div>${focusChart(from, days)}</section>
+      <section class="card pad span2"><div class="card-head"><h2 class="h2">${days > 45 ? t('Focus time per week') : t('Focus time per day')}</h2><button class="btn sm" data-act="study-history" data-from="${from}" data-through="${today}">${icon('list', 14)} Study history</button></div><div class="legend hide-m">${parts.slice(0, 5).map(p => html`<span><i class="dot" style="--c:${p.color}"></i>${p.name}</span>`)}</div>${focusChart(from, days, sessions)}</section>
       <section class="card pad"><div class="card-head"><h2 class="h2">${t('By subject')}</h2></div>
         ${total ? html`<div class="donut-wrap">${donut(parts, total)}<div class="col grow" style="gap:8px;min-width:150px">${parts.slice(0, 7).map(p => html`<div><div class="spread small"><span class="row trunc" style="gap:7px"><i class="dot" style="--c:${p.color}"></i><span class="trunc">${p.name}</span></span><span class="num muted">${fmtDur(p.min)} · ${Math.round(p.min / total * 100)}%</span></div></div>`)}</div></div>` : html`<div class="small muted">${t('No focus time in this period yet.')}</div>`}
       </section>
-      <section class="card pad"><div class="card-head"><h2 class="h2">${t('Your best hours')}</h2></div>${hours.svg}
-        <div class="small muted" style="margin-top:8px">${hours.peak >= 0 ? t('You get the most done around {a}–{b}. Protect that time for your hardest subject.', { a: pad(hours.peak) + ':00', b: pad((hours.peak + 1) % 24) + ':00' }) : t('Log a few sessions to find your most productive hours.')}</div>
+      <section class="card pad"><div class="card-head"><h2 class="h2">${t('When you study')}</h2></div>${hours.svg}
+        <div class="small muted" style="margin-top:8px">${hours.peak >= 0 ? t('Your timer recorded the most study time between {a} and {b}.', { a: pad(hours.peak) + ':00', b: pad((hours.peak + 1) % 24) + ':00' }) : t('Finish a timed session to see when you study.')}</div>
       </section>
       <section class="card pad span2"><div class="card-head"><h2 class="h2">${t('Consistency')}</h2><span class="small muted">${t('last 20 weeks')}</span></div>${heatmap(20)}</section>
       <section class="card pad"><div class="card-head"><h2 class="h2">${t('Estimates vs reality')}</h2></div>
@@ -127,3 +129,70 @@ VIEWS.insights = {
   },
 };
 ACT['insight-range'] = el => setUI(u => { u.insights.range = +el.dataset.n; });
+
+function openStudyHistory(from, through) {
+  const subjects = state.subjects.filter(s => state.sessions.some(log => log.subjectId === s.id && log.date >= from && log.date <= through));
+  let page = 0;
+  openModal({
+    title: 'Study history', cls: 'wide',
+    body: html`<div class="history-tools"><span class="muted small">${fmtDate(from,'short')} – ${fmtDate(through,'short')}</span>
+      <label class="field">Subject<select class="select" data-history-subject>
+        <option value="">All subjects</option>${subjects.map(s => html`<option value="${s.id}">${s.name}</option>`)}
+        <option value="__none">No subject</option></select></label></div>
+      <div data-history-list></div>`,
+    foot: html`<span class="left small muted" role="status" data-history-count></span>
+      <button type="button" class="btn sm" data-prev>Previous</button><button type="button" class="btn sm" data-next>Next</button>
+      <button type="button" class="btn" data-close>Done</button>`,
+    onMount: el => {
+      const filter = el.querySelector('[data-history-subject]');
+      function draw() {
+        const logs = state.sessions.filter(s => s.date >= from && s.date <= through &&
+          (!filter.value || filter.value === (subjectOf(s.subjectId)?.id || '__none')))
+          .sort((a,b) => b.date.localeCompare(a.date) || b.at - a.at);
+        const size = 12;
+        page = clamp(page, 0, Math.max(0, Math.ceil(logs.length / size) - 1));
+        const index = page * size, visible = logs.slice(index, index + size);
+        const groups = groupBy(visible, s => s.date);
+        el.querySelector('[data-history-count]').textContent = logs.length ? (index + 1) + '–' + (index + visible.length) + ' of ' + logs.length + ' · ' + fmtDur(sum(logs,s => s.min)) : '0 sessions';
+        el.querySelector('[data-prev]').disabled = !page;
+        el.querySelector('[data-next]').disabled = index + size >= logs.length;
+        el.querySelector('[data-history-list]').innerHTML = String(logs.length ? html`${[...groups].map(([date,rows]) => html`<section class="history-day">
+          <h3>${fmtDate(date, 'long')}</h3>${rows.map(s => {
+            const title = byId(state.tasks,s.taskId)?.title || subjName(s.subjectId) || t('Independent study');
+            return html`<div class="history-entry"><div class="grow"><strong>${title}</strong>
+              <div class="small muted">${s.kind === 'manual' ? 'Manual entry' : 'Focus session'}${subjName(s.subjectId) && title !== subjName(s.subjectId) ? ' · ' + subjName(s.subjectId) : ''}</div></div>
+              <button class="btn sm ghost" type="button" data-correct-session="${s.id}" aria-label="Edit ${fmtDur(s.min)} logged for ${title}">${fmtDur(s.min)} ${icon('edit', 13)}</button></div>`;
+          })}</section>`)}` : html`<p class="muted">No sessions match this period and subject.</p>`);
+      }
+      filter.addEventListener('change', () => { page = 0; draw(); });
+      el.addEventListener('click', event => {
+        const button = event.target.closest('button');
+        if (!button) return;
+        if (button.matches('[data-prev],[data-next]')) { page += button.hasAttribute('data-prev') ? -1 : 1; draw(); }
+        const session = byId(state.sessions, button.dataset.correctSession);
+        if (!session) return;
+        const original = session.min;
+        openModal({
+          title: 'Edit study time', cls: 'narrow',
+          body: html`<label class="field">Minutes studied<input class="input" name="minutes" type="number" min="1" max="${Math.max(1440,original)}" value="${original}" required autofocus></label>`,
+          foot: html`<button class="btn ghost" type="button" data-close>Cancel</button><button class="btn primary">Save</button>`,
+          onSubmit: (data, form) => {
+            if (!form.reportValidity()) return false;
+            const live = byId(state.sessions,session.id);
+            if (!live || live.min !== original) { toast('The session changed. Review the updated history.'); return; }
+            if (+data.minutes !== original) {
+              commit(() => { live.min = +data.minutes; }, {undoAction: s => {
+                const saved = byId(s.sessions,session.id);
+                if (saved && saved.min === +data.minutes) saved.min = original;
+              }});
+              toast('Study time updated');
+            }
+          },
+          onClose: () => { draw(); Array.from(el.querySelectorAll('[data-correct-session]')).find(b => b.dataset.correctSession === session.id)?.focus(); },
+        });
+      });
+      draw();
+    },
+  });
+}
+ACT['study-history'] = el => openStudyHistory(el.dataset.from, el.dataset.through);

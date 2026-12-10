@@ -33,6 +33,46 @@ function readSidebarHidden() {
 }
 let sidebarHidden = readSidebarHidden();
 
+let offlineReadiness = 'unavailable';
+let shellUpdated = false;
+function startOfflineShell() {
+  if (SANDBOX || !('serviceWorker' in navigator) || !location.protocol.startsWith('http')) return;
+  const workers = navigator.serviceWorker;
+  let controller = workers.controller;
+  const setStatus = status => { offlineReadiness = status; requestRender(); };
+  setStatus(controller ? 'ready' : 'preparing');
+  workers.addEventListener('controllerchange', () => {
+    if (controller && workers.controller && workers.controller !== controller) shellUpdated = true;
+    controller = workers.controller;
+    setStatus(controller ? 'ready' : 'unavailable');
+  });
+  workers.register('sw.js').then(registration => {
+    const track = () => {
+      const worker = registration.installing;
+      if (!worker) return;
+      if (!workers.controller) setStatus('preparing');
+      const changed = () => {
+        if (worker.state === 'redundant' && !workers.controller) setStatus('failed');
+      };
+      worker.addEventListener('statechange', changed);
+      changed();
+    };
+    registration.addEventListener('updatefound', track);
+    track();
+  }).catch(() => { if (!workers.controller) setStatus('failed'); });
+}
+
+function workspaceNotice() {
+  if (!storageOK) return html`<div class="banner" role="alert"><div class="grow"><b>${t('Changes could not be saved on this device')}</b><div class="small muted">${t('Export a copy before you close this tab.')}</div></div>
+    <button class="btn sm" data-act="export">${icon('download',15)}${t('Export backup')}</button></div>`;
+  if (navigator.onLine === false) return html`<div class="banner info" role="status"><div class="grow"><b>${t('Working offline')}</b>
+    <div class="small muted">${Sync.on ? t('Edits stay on this device. Sync resumes when you reconnect.') : t('You can keep studying and saving changes on this device.')}</div></div></div>`;
+  if (shellUpdated) return html`<div class="banner info"><div class="grow">${t('An app update is ready.')}</div>
+    <button class="btn sm" data-act="reload-app">${t('Reload app')}</button></div>`;
+  return '';
+}
+ACT['reload-app'] = () => { if (_saveTimer) saveNow(); if (storageOK) location.reload(); };
+
 function shellHTML(v) {
   const sidebarAction = t(sidebarHidden ? 'Show sidebar' : 'Hide sidebar');
   const toggle = html`<button type="button" class="sidebar-toggle hide-m" data-act="toggle-sidebar" aria-controls="side" aria-expanded="${String(!sidebarHidden)}" aria-label="${sidebarAction}" title="${sidebarAction}">${icon('sidebar', 20)}</button>`;
@@ -69,7 +109,7 @@ function shellHTML(v) {
         <button class="btn icon ghost" data-act="toggle-theme" title="${t('Toggle theme')}">${icon(document.documentElement.dataset.theme === 'dark' ? 'sun' : 'moon', 17)}</button>
         <button class="btn primary" data-act="new-menu">${icon('plus', 16)}<span class="hide-m">${t('New|button')}</span></button>
       </header>
-      <main class="view" data-key="view-${route.view}">${v.render(route.arg)}</main>
+      <main class="view" data-key="view-${route.view}">${workspaceNotice()}${v.render(route.arg)}</main>
     </div>
     ${ui.taskOpen && byId(state.tasks, ui.taskOpen) ? taskDrawer(byId(state.tasks, ui.taskOpen)) : ''}
     ${ui.classSheet && !ui.taskOpen ? classSheet() : ''}
@@ -466,7 +506,9 @@ function boot() {
   addEventListener('afterprint', () => applySettings());
   /* ask the browser not to clear this site's storage when the disk fills up (granted silently for installed / often-used sites) */
   if (!SANDBOX && navigator.storage && navigator.storage.persist) navigator.storage.persisted().then(p => p || navigator.storage.persist()).catch(() => {});
-  if (!SANDBOX && 'serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
+  addEventListener('online', requestRender);
+  addEventListener('offline', requestRender);
+  startOfflineShell();
   /* index.html?sandbox&selftest runs the in-browser test suite (tests/selftest.js) against the real app */
   if (SANDBOX && /[?&]selftest\b/.test(location.search)) { const sc = document.createElement('script'); sc.src = 'tests/selftest.js'; document.body.appendChild(sc); }
 }

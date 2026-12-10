@@ -22,17 +22,19 @@ function examCard(e) {
     <div class="exam-topics">
       <div class="eyebrow">${t('Topics')}${e.topics.length ? html` · <span style="letter-spacing:0;text-transform:none;font-weight:500">${t('tap the bars to rate your confidence')}</span>` : ''}</div>
       ${e.topics.map(tp => html`<div class="topic" data-key="tp-${tp.id}">
-        <button class="conf c${tp.conf || 0}" data-act="topic-conf" data-id="${e.id}" data-t="${tp.id}" title="${t(CONF[tp.conf || 0])}"><i></i><i></i><i></i></button>
+        <button class="conf c${tp.conf || 0}" data-act="topic-conf" data-id="${e.id}" data-t="${tp.id}" aria-label="${t('Rate confidence for {topic}, currently {level}', {topic: tp.title, level: CONF[tp.conf || 0]})}" title="${t(CONF[tp.conf || 0])}"><i></i><i></i><i></i></button>
         <input class="input bare" value="${tp.title}" data-change="topic-title" data-id="${e.id}" data-t="${tp.id}" aria-label="${t('Topic')}">
         <span class="tiny faint hide-m">${t(CONF[tp.conf || 0])}</span>
+        <button class="btn icon sm ghost topic-note ${tp.studyNote ? 'has-note' : ''}" data-act="topic-note" data-id="${e.id}" data-t="${tp.id}" aria-label="${t('Study note for {topic}', { topic: tp.title })}" title="${t('Study note')}">${icon('book', 15)}</button>
         <button class="btn icon sm ghost" data-act="del-topic" data-id="${e.id}" data-t="${tp.id}" aria-label="${t('Remove topic')}">${icon('x', 13)}</button>
       </div>`)}
       <form class="topic" data-submit="add-topic" data-id="${e.id}">${icon('plus', 15, 'faint')}<input class="input bare" name="title" placeholder="${t('Add a topic to revise…')}" autocomplete="off"></form>
     </div>
     ${past ? html`<div class="exam-foot"><span class="small muted grow">${t('How did it go?')}</span><button class="btn sm soft" data-act="exam-result" data-id="${e.id}">${icon('star', 14)}${t('Record the result')}</button></div>`
       : html`<div class="exam-foot">
-        <span class="small muted grow">${linked.length ? t('{a} revision tasks · {b} still open', { a: linked.length, b: openLinked }) : e.topics.length ? t('Turn the topics into a day-by-day revision plan.') : t('Add topics, then let Studyspace spread them out before the exam.')}</span>
-        ${e.topics.length || linked.length ? html`<button class="btn sm ${linked.length ? '' : 'primary'}" data-act="exam-plan" data-id="${e.id}">${icon('sparkles', 14)}${linked.length ? t('Update plan') : t('Build revision plan')}</button>` : ''}
+        <span class="small muted grow">${linked.length ? t('{a} revision tasks · {b} still open', { a: linked.length, b: openLinked }) : e.topics.length ? nt(e.topics.length, 'topic', 'topics') + ' to practise' : t('Add topics, then let Studyspace spread them out before the exam.')}</span>
+        ${e.topics.length ? html`<button class="btn sm primary" data-act="exam-recall" data-id="${e.id}">${icon('play', 13)}${t('Practise topics')}</button>` : ''}
+        ${e.topics.length || linked.length ? html`<button class="btn sm" data-act="exam-plan" data-id="${e.id}">${icon('sparkles', 14)}${linked.length ? t('Update plan') : t('Build revision plan')}</button>` : ''}
       </div>`}
   </section>`;
 }
@@ -203,6 +205,133 @@ function openRevisionPlan(exam, refreshed = false, unchecked = new Set()) {
     },
   });
 }
+/* Give untouched topics a turn before repeating today's practice. Within each group
+   the lowest confidence comes first, then the least recently practised topic. */
+function recallTopics(exam, today = todayStr()) {
+  const doneToday = tp => tp.recalledAt && ymd(new Date(tp.recalledAt)) === today ? 1 : 0;
+  return exam.topics.filter(tp => tp.id && String(tp.title || '').trim()).sort((a, b) =>
+    doneToday(a) - doneToday(b) || (a.conf || 0) - (b.conf || 0) || (a.recalledAt || 0) - (b.recalledAt || 0)
+  ).slice(0, 5);
+}
+
+function openTopicNote(exam, topic) {
+  let original = topic.studyNote || '';
+  openModal({
+    title: t('Study note'),
+    body: html`<label class="field"><span>${topic.title}</span>
+      <textarea class="input" name="note" rows="5" autofocus placeholder="Add the key points or a worked example…">${original}</textarea></label>
+      <p class="small muted">This note appears after you try recalling the topic.</p><div data-note-conflict role="status"></div>`,
+    foot: html`<button type="button" class="btn ghost" data-close>Cancel</button><button class="btn primary">Save note</button>`,
+    onSubmit: (data, form) => {
+      const live = byId(byId(state.exams, exam.id)?.topics || [], topic.id);
+      if (!live) { toast(t('This topic was removed.')); return; }
+      if ((live.studyNote || '') !== original) {
+        original = live.studyNote || '';
+        $('[data-note-conflict]', form).innerHTML = html`<p class="plan-notice">The saved note changed. Review it below before replacing it.</p><p class="recall-text">${original || 'Empty note'}</p>`;
+        return false;
+      }
+      const note = data.note.trim();
+      if (note !== original) { commit(() => { live.studyNote = note; }); toastUndo(t('Study note saved')); }
+    },
+  });
+}
+
+function openExamRecall(exam, queue = recallTopics(exam).map(tp => tp.id)) {
+  if (!queue.length) { toast(t('Add a topic to start practising.')); return; }
+  const results = [];
+  const liveExam = () => byId(state.exams, exam.id);
+  openModal({
+    title: t('Topic practice'), cls: 'exam-recall',
+    body: '', foot: html`<span></span>`,
+    onMount: (scrim, modal) => {
+      const body = $('.modal-body', scrim), foot = $('.modal-foot', scrim);
+      $('.modal', scrim).setAttribute('aria-label', t('Topic practice'));
+      let cursor = 0, shown, revealed = false, draft = '';
+      const current = () => byId(liveExam()?.topics || [], queue[cursor]);
+      const snapshot = tp => [tp.title, tp.conf || 0, tp.studyNote || '', tp.recalledAt || 0];
+      const focusHeading = () => { body.scrollTop = 0; $('.recall-heading', body).focus({ preventScroll: true }); };
+
+      function showTopic() {
+        let tp = current();
+        while (!tp && cursor < queue.length) { cursor++; tp = current(); }
+        if (!liveExam()) { closeModal(modal); toast(t('This exam was removed.')); return; }
+        if (!tp) { showResults(); return; }
+        shown = snapshot(tp);
+        revealed = false;
+        body.innerHTML = html`<div class="recall-progress"><span>${liveExam().title}</span><b>Topic ${cursor + 1} of ${queue.length}</b></div>
+          <progress class="recall-meter" value="${cursor}" max="${queue.length}" aria-label="Topics reviewed"></progress>
+          <div class="recall-prompt"><h3 class="recall-heading" tabindex="-1" autofocus>${tp.title}</h3>
+          <p>Explain this topic from memory and give an example.</p></div>
+          <label class="field"><span>Your answer <small class="muted">(optional scratchpad)</small></span>
+          <textarea class="input" name="recallAnswer" rows="3" placeholder="Write here or answer aloud…">${draft}</textarea></label>
+          <div class="recall-reference" hidden></div>`;
+        foot.innerHTML = html`<button type="button" class="btn ghost" data-close>End practice</button>
+          <button type="button" class="btn primary" data-check-recall>Check recall</button>`;
+        focusHeading();
+      }
+
+      function showResults() {
+        const weak = results.filter(r => r.conf < 3);
+        body.innerHTML = html`<div class="recall-prompt"><span class="small muted">${liveExam().title}</span>
+          <h3 class="recall-heading" tabindex="-1" autofocus>${nt(results.length, 'topic', 'topics')} reviewed</h3>
+          <p>${results.length ? t('Your confidence ratings are saved.') : t('The topics in this round have been removed.')}</p></div>
+          <ul class="recall-results">${results.map(r => html`<li><span>${r.title}</span><strong>${CONF[r.conf]}</strong></li>`)}</ul>`;
+        foot.innerHTML = html`<button type="button" class="btn ghost" data-close>Done</button>
+          ${weak.length ? html`<button type="button" class="btn" data-retry-recall>Retry ${nt(weak.length, 'topic', 'topics')}</button>` : ''}
+          <button type="button" class="btn primary" data-recall-plan>Review revision plan</button>`;
+        focusHeading();
+      }
+
+      scrim.addEventListener('click', e => {
+        const button = e.target.closest('button');
+        if (!button) return;
+        if (button.hasAttribute('data-recall-plan') || button.hasAttribute('data-retry-recall')) {
+          const live = liveExam();
+          closeModal(modal);
+          if (!live) { toast(t('This exam was removed.')); return; }
+          if (button.hasAttribute('data-recall-plan')) openRevisionPlan(live);
+          else openExamRecall(live, results.filter(r => r.conf < 3).map(r => r.id));
+          return;
+        }
+        const check = button.hasAttribute('data-check-recall'), rate = button.hasAttribute('data-rate-recall');
+        if (!check && !rate) return;
+        const tp = current();
+        draft = $('[name=recallAnswer]', body).value;
+        if (!tp || JSON.stringify(snapshot(tp)) !== JSON.stringify(shown)) {
+          if (!tp) draft = '';
+          showTopic(); toast(t('This topic changed. Review the latest version.')); return;
+        }
+        if (check) {
+          revealed = true;
+          $('[name=recallAnswer]', body).readOnly = true;
+          const reference = $('.recall-reference', body);
+          reference.hidden = false;
+          reference.innerHTML = tp.studyNote
+            ? html`<h4 tabindex="-1">Your study note</h4><p class="recall-text">${tp.studyNote}</p>`
+            : html`<h4 tabindex="-1">Check your recall</h4><p>Compare your answer with your textbook or class notes.</p>`;
+          foot.innerHTML = html`<div class="recall-grades"><span class="small muted">How much could you recall?</span><div>
+            <button type="button" class="btn" data-rate-recall="1">Very little</button>
+            <button type="button" class="btn" data-rate-recall="2">With a hint</button>
+            <button type="button" class="btn primary" data-rate-recall="3">From memory</button></div></div>`;
+          $('h4', reference).focus();
+        } else if (revealed) {
+          const conf = Number(button.dataset.rateRecall);
+          if (![1, 2, 3].includes(conf)) return;
+          commit(() => { tp.conf = conf; tp.recalledAt = Date.now(); });
+          results.push({ id: tp.id, title: tp.title, conf });
+          cursor++; draft = ''; showTopic();
+        }
+      });
+      showTopic();
+    },
+  });
+}
+
+ACT['exam-recall'] = el => { const exam = byId(state.exams, el.dataset.id); if (exam) openExamRecall(exam); };
+ACT['topic-note'] = el => {
+  const exam = byId(state.exams, el.dataset.id), topic = byId(exam?.topics || [], el.dataset.t);
+  if (topic) openTopicNote(exam, topic);
+};
 ACT['new-exam'] = () => openExamModal();
 ACT['toggle-past'] = () => setUI(u => { u.exams.past = !u.exams.past; });
 ACT['exam-plan'] = el => {
