@@ -6,6 +6,12 @@ const eduGradeNames = 'Algebra, Geometry, Astronomy, Physics, Biology, Chemistry
 const EDU_REFRESH_MS = 5 * 60 * 1000;
 let eduRefreshTimer = 0, eduNextRead = 0;
 const eduLocal = location.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(location.hostname);
+const eduPublished = location.origin === 'https://hallimmurodov2-beep.github.io' && location.pathname.startsWith('/studyspace-orbit/');
+function eduEndpoint(action) {
+  if (eduPublished) return 'https://studyspace-orbit-edupage.vercel.app/api/edupage?action=' + action;
+  if (eduLocal) return '/api/edupage/' + action;
+  throw new Error('Open the published Orbit app to connect.');
+}
 const eduSections = {
   homework: ['Homework', 'Assignments due today or later in the current feed. Orbit adds homework in Physics, Astronomy, Chemistry, Biology, Geometry and Algebra to Tasks.'],
   grades: ['Grades', `Orbit imports marks and feedback for ${eduGradeNames}. Choose a subject for any grade the school left unidentified.`],
@@ -16,8 +22,7 @@ async function checkEduConnector() {
   if (edu.stage !== 'check') return;
   edu.stage = 'checking';
   try {
-    if (!eduLocal) throw new Error();
-    const res = await fetch('/api/edupage/status', { cache: 'no-store', redirect: 'error' });
+    const res = await fetch(eduEndpoint('status'), { cache: 'no-store', redirect: 'error' });
     const capabilities = await res.json();
     if (!res.ok || capabilities.pilot !== 1) throw new Error();
     edu.stage = capabilities.workspaceImport === 1 ? 'login' : 'upgrade';
@@ -32,7 +37,7 @@ function eduLogin() {
     <label class="field"><span>EduPage username or email</span><input class="input" id="edu-user" autocomplete="username" autocapitalize="none" spellcheck="false" required data-keep></label>
     <label class="field"><span>Password</span><input class="input" id="edu-password" type="password" autocomplete="current-password" required data-keep></label>
     <button class="btn primary" type="submit" ${edu.busy ? raw('disabled') : ''}>Sign in</button>
-    <p class="small muted">Signing in saves grades for ${eduGradeNames} and upcoming homework for the six science subjects. Attendance stays in this tab.</p>
+    <p class="small muted">${eduPublished ? 'Orbit’s hosted connector sends your sign-in details to your school over HTTPS. ' : ''}Signing in saves grades for ${eduGradeNames} and upcoming homework for the six science subjects. Attendance stays in this tab.</p>
   </form>`;
 }
 
@@ -76,10 +81,11 @@ VIEWS.edupage = { title: 'EduPage', render() {
   if (edu.stage === 'login') content = eduLogin();
   else if (edu.stage === 'verify') content = eduVerify();
   else if (edu.stage === 'records') content = eduRecords();
+  else if (edu.stage === 'unavailable' && eduPublished) content = html`<section class="card pad edu-form"><h2 class="h2">EduPage connection unavailable</h2><p>Check your internet connection and try again.</p><button class="btn" data-act="edu-check">Retry connection</button></section>`;
   else if (edu.stage === 'unavailable' || edu.stage === 'upgrade') content = html`<section class="card pad edu-form"><h2 class="h2">${edu.stage === 'upgrade' ? 'Restart the connector to import records' : 'Open the local connector'}</h2>
     <p>On your computer, close the running Orbit launcher, then open <b>start-edupage.command</b> on Mac or <b>start-edupage.bat</b> on Windows in the Orbit folder.</p>
     ${eduLocal ? html`<button class="btn" data-act="edu-check">Check connection</button>` : html`<a class="btn" href="http://localhost:4173/#/edupage">Open local Orbit</a><p class="small muted">Use Orbit’s device sync or a workspace backup to bring imported records to this copy.</p>`}</section>`;
-  else content = html`<p role="status">Checking for the local connector…</p>`;
+  else content = html`<p role="status">Connecting to EduPage…</p>`;
   return html`<div class="page-head"><h1 class="h1">EduPage</h1></div><div class="edu-page">${content}
     <p role="status" aria-live="polite" class="small">${edu.busy || edu.message}</p></div>`;
 }, after: checkEduConnector };
@@ -100,13 +106,17 @@ window.addEventListener('online', scheduleEduRead);
 window.addEventListener('offline', scheduleEduRead);
 
 async function eduCall(action, fields = {}) {
-  const res = await fetch('/api/edupage/' + action, { method: 'POST', cache: 'no-store', redirect: 'error',
+  const res = await fetch(eduEndpoint(action), { method: 'POST', credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store', redirect: 'error',
     headers: { 'Content-Type': 'application/json', ...(edu.token ? { Authorization: 'Bearer ' + edu.token } : {}) },
     body: JSON.stringify(fields) });
   const result = await res.json();
   if (!res.ok) {
     if (res.status === 401 || (res.status === 403 && action === 'verify')) forgetEdu();
-    throw new Error(result.error || 'The local connector could not complete the request.');
+    throw new Error(result.error || 'The EduPage connector could not complete the request.');
+  }
+  if (result.token && action !== 'disconnect') {
+    edu.token = result.token;
+    delete result.token;
   }
   return result;
 }
@@ -117,7 +127,7 @@ async function eduWork(status, fn) {
   edu.message = '';
   requestRender();
   try { await fn(); }
-  catch (err) { edu.message = err instanceof SyntaxError || err instanceof TypeError ? 'Could not reach the local connector. Reopen the EduPage launcher and try again.' : err.message; }
+  catch (err) { edu.message = err instanceof SyntaxError || err instanceof TypeError ? 'Could not reach the EduPage connector. Check your connection and retry.' : err.message; }
   finally { edu.busy = ''; scheduleEduRead(); requestRender(); }
 }
 
@@ -156,7 +166,6 @@ ON.submit['edu-login'] = (form, event) => {
     const attempt = eduCall('login', { school, username: $('#edu-user', form).value, password: $('#edu-password', form).value });
     $('#edu-password', form).value = '';
     const result = await attempt;
-    edu.token = result.token;
     edu.school = school;
     if (result.verification) edu.stage = 'verify';
     else await fetchEduRecords();

@@ -1,5 +1,5 @@
 /* Studyspace Orbit — versioned offline app shell. */
-const CACHE = 'studyspace-orbit-v37';
+const CACHE = 'studyspace-orbit-v38';
 const ASSETS = [
   'index.html', 'manifest.webmanifest',
   'css/app.css', 'css/views.css', 'css/today-update.css', 'css/exams-update.css', 'css/card-practice.css', 'css/diary-week.css', 'css/grade-plan.css',
