@@ -27,7 +27,7 @@ function eduAlertControls() {
   const setting = eduAlertSetting();
   const on = setting?.device === eduDeviceId && !setting.stopping;
   const supported = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
-  if (setting?.stopping) return html`<p class="small muted">Turning off alerts when Orbit reconnects. <button class="btn sm" data-act="edu-alert-stop">Retry</button></p>`;
+  if (setting && (setting.stopping || setting.device !== eduDeviceId)) return html`<p class="small muted">Turning off alerts when Orbit reconnects. <button class="btn sm" data-act="edu-alert-stop">Retry</button></p>`;
   if (!supported && !on) return html`<p class="small muted">For alerts on iPhone, add Orbit to your Home Screen and open it there. This browser currently has no push notification support.</p>`;
   if (!on && eduPushFailure) return html`<p class="small muted">${eduPushFailure} <button class="btn sm" data-act="edu-alert-retry">Retry</button></p>`;
   if (!on && !eduPushSetup) return html`<p class="small muted">Preparing phone notifications…</p>`;
@@ -77,9 +77,15 @@ async function stopEduAlerts(device) {
   const saved = eduAlertSetting();
   if (!device || saved?.device !== device) return;
   localStorage.setItem(EDU_ALERT_KEY, JSON.stringify({device, stopping:true}));
+  const browserStop = (async () => {
+    const registration = await navigator.serviceWorker?.getRegistration();
+    const sub = await registration?.pushManager?.getSubscription();
+    if (sub && eduAlertSetting()?.device === device) await sub.unsubscribe();
+  })().catch(() => {}); // The server can still remove a device when the browser subscription has expired.
   const response = await fetch(eduEndpoint('alert-stop'), {method:'POST', credentials:'omit', cache:'no-store',
     headers:{'Content-Type':'application/json'}, body:JSON.stringify({device})});
   if (!response.ok) throw new Error('Orbit will retry turning off alerts when it reconnects.');
+  await browserStop;
   if (eduAlertSetting()?.device === device) localStorage.removeItem(EDU_ALERT_KEY);
 }
 function retryEduAlertStop() {
@@ -105,7 +111,7 @@ ACT['edu-alert-enable'] = () => eduWork('Setting up notifications…', async () 
     throw err;
   }
   const old = eduAlertSetting();
-  if (old && (old.stopping || old.device !== device)) await stopEduAlerts(old.device);
+  if (old && (old.stopping || old.device !== device)) throw new Error('Finish turning off the previous alerts and try again.');
   if (device !== eduDeviceId) throw new Error('The EduPage sign-in changed. Try again.');
   localStorage.setItem(EDU_ALERT_KEY, JSON.stringify({device, enrolling:true}));
   try {
