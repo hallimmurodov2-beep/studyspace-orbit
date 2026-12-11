@@ -265,6 +265,7 @@ ACT['restore-backup'] = el => {
 };
 ACT['load-demo'] = () => { replaceState(demoState(state.profile, state.settings)); toastUndo(t('Demo workspace loaded')); go('today'); };
 ACT.erase = () => confirmModal(t('Erase everything?'), t('All tasks, grades, cards and history in this browser will be deleted. Export a backup first if you might want them back.'), t('Erase all data'), () => {
+  forgetEdu();
   const keep = { theme: state.settings.theme, accent: state.settings.accent };
   const fresh = freshState(); Object.assign(fresh.settings, keep);
   undoStack.length = 0; state = fresh; applySettings(); saveNow(); location.hash = '#/today'; requestRender();

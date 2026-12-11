@@ -549,6 +549,7 @@ function boot() {
   }
   parseRoute();
   Timer.recover();
+  resumeEduRead();
   render();
   FileBackup.init();
   Sync.init();

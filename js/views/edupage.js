@@ -1,10 +1,12 @@
 'use strict';
 
-/* The session and full reader response live in memory. The importer selects the planner records. */
+/* Device sign-in is stored separately from planner data, exports and device sync. */
 const edu = { stage: 'check', busy: '', message: '', token: '', school: '', data: null, tab: 'homework', refreshed: '', summary: '', matches: new Map(), currentHomework: new Map() };
 const eduGradeNames = 'Algebra, Geometry, Astronomy, Physics, Biology, Chemistry, Russian and Literature';
 const EDU_REFRESH_MS = 5 * 60 * 1000;
 let eduRefreshTimer = 0, eduNextRead = 0;
+const EDU_DEVICE_KEY = STORE_KEY + '.edupage-device';
+let eduDeviceId = '', eduGeneration = 0;
 const eduLocal = location.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(location.hostname);
 const eduPublished = location.origin === 'https://hallimmurodov2-beep.github.io' && location.pathname.startsWith('/studyspace-orbit/');
 function eduEndpoint(action) {
@@ -25,8 +27,8 @@ async function checkEduConnector() {
     const res = await fetch(eduEndpoint('status'), { cache: 'no-store', redirect: 'error' });
     const capabilities = await res.json();
     if (!res.ok || capabilities.pilot !== 1) throw new Error();
-    edu.stage = capabilities.workspaceImport === 1 ? 'login' : 'upgrade';
-  } catch { edu.stage = 'unavailable'; }
+    if (edu.stage === 'checking') edu.stage = capabilities.workspaceImport === 1 ? 'login' : 'upgrade';
+  } catch { if (edu.stage === 'checking') edu.stage = 'unavailable'; }
   requestRender();
 }
 
@@ -36,6 +38,7 @@ function eduLogin() {
     <label class="field"><span>School address</span><input class="input" id="edu-school" placeholder="school.edupage.org" autocapitalize="none" spellcheck="false" required data-keep></label>
     <label class="field"><span>EduPage username or email</span><input class="input" id="edu-user" autocomplete="username" autocapitalize="none" spellcheck="false" required data-keep></label>
     <label class="field"><span>Password</span><input class="input" id="edu-password" type="password" autocomplete="current-password" required data-keep></label>
+    ${eduPublished ? html`<label class="row"><input id="edu-remember" type="checkbox" checked data-keep> Keep me signed in on this device</label>` : ''}
     <button class="btn primary" type="submit" ${edu.busy ? raw('disabled') : ''}>Sign in</button>
     <p class="small muted">${eduPublished ? 'Orbit’s hosted connector sends your sign-in details to your school over HTTPS. ' : ''}Signing in saves grades for ${eduGradeNames} and upcoming homework for the six science subjects. Attendance stays in this tab.</p>
   </form>`;
@@ -90,10 +93,40 @@ VIEWS.edupage = { title: 'EduPage', render() {
     <p role="status" aria-live="polite" class="small">${edu.busy || edu.message}</p></div>`;
 }, after: checkEduConnector };
 
-function forgetEdu() {
+function readEduDevice() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(EDU_DEVICE_KEY));
+    if (saved && typeof saved.id === 'string' && typeof saved.token === 'string' && typeof saved.school === 'string' && saved.id && saved.token) return saved;
+  } catch { /* Device storage may be unavailable. */ }
+  return null;
+}
+
+function forgetEdu(removeDevice = true) {
+  if (removeDevice && eduDeviceId && readEduDevice()?.id === eduDeviceId) localStorage.removeItem(EDU_DEVICE_KEY);
+  eduGeneration++;
+  eduDeviceId = '';
   clearTimeout(eduRefreshTimer);
   eduNextRead = 0;
   Object.assign(edu, { token: '', stage: 'login', data: null, school: '', refreshed: '', tab: 'homework', summary: '', matches: new Map(), currentHomework: new Map() });
+}
+
+function restoreEduDevice() {
+  if (!eduPublished || !state.profile.onboarded) return;
+  const saved = readEduDevice();
+  if (eduDeviceId && saved?.id !== eduDeviceId) forgetEdu(false);
+  if (!saved) return;
+  if (eduDeviceId !== saved.id) {
+    forgetEdu(false);
+    eduDeviceId = saved.id;
+    Object.assign(edu, { school: saved.school, stage: 'records', message: '' });
+  }
+  edu.token = saved.token;
+}
+
+function resumeEduRead() {
+  restoreEduDevice();
+  if (eduDeviceId && !document.hidden) eduNextRead = 0;
+  scheduleEduRead();
 }
 
 function scheduleEduRead() {
@@ -101,22 +134,53 @@ function scheduleEduRead() {
   if (!edu.token || edu.stage !== 'records' || edu.busy || document.hidden || navigator.onLine === false) return;
   eduRefreshTimer = setTimeout(() => eduWork('Refreshing EduPage…', fetchEduRecords), Math.max(0, eduNextRead - Date.now()));
 }
-document.addEventListener('visibilitychange', scheduleEduRead);
-window.addEventListener('online', scheduleEduRead);
+document.addEventListener('visibilitychange', resumeEduRead);
+window.addEventListener('pageshow', e => { if (e.persisted) resumeEduRead(); });
+window.addEventListener('online', resumeEduRead);
 window.addEventListener('offline', scheduleEduRead);
+window.addEventListener('storage', e => {
+  if (!eduPublished || (e.key !== EDU_DEVICE_KEY && e.key !== null)) return;
+  restoreEduDevice();
+  scheduleEduRead();
+  requestRender();
+});
 
 async function eduCall(action, fields = {}) {
+  const generation = eduGeneration, previousToken = edu.token;
   const res = await fetch(eduEndpoint(action), { method: 'POST', credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store', redirect: 'error',
     headers: { 'Content-Type': 'application/json', ...(edu.token ? { Authorization: 'Bearer ' + edu.token } : {}) },
     body: JSON.stringify(fields) });
   const result = await res.json();
+  if (action !== 'disconnect' && (generation !== eduGeneration || (eduDeviceId && readEduDevice()?.id !== eduDeviceId))) {
+    throw new Error('The EduPage sign-in changed on this device.');
+  }
   if (!res.ok) {
-    if (res.status === 401 || (res.status === 403 && action === 'verify')) forgetEdu();
+    if (res.status === 401 || (res.status === 403 && action === 'verify')) {
+      const saved = eduDeviceId && readEduDevice();
+      if (saved && saved.token !== previousToken) {
+        edu.token = saved.token;
+        eduNextRead = 0;
+      } else {
+        forgetEdu();
+        if (action === 'records' && route.view !== 'edupage') toast('Sign in to EduPage again to sync your schoolwork.', { action: 'Sign in', onAction: () => go('edupage') });
+      }
+    }
     throw new Error(result.error || 'The EduPage connector could not complete the request.');
   }
   if (result.token && action !== 'disconnect') {
     edu.token = result.token;
     delete result.token;
+    if (eduPublished && result.remembered && (action === 'login' || action === 'verify' || eduDeviceId)) {
+      const saved = eduDeviceId && readEduDevice();
+      if (saved && saved.token !== previousToken) edu.token = saved.token;
+      else {
+        const id = eduDeviceId || crypto.randomUUID();
+        try {
+          localStorage.setItem(EDU_DEVICE_KEY, JSON.stringify({ id, school: edu.school, token: edu.token }));
+          eduDeviceId = id;
+        } catch { edu.message = 'Your browser could not save the EduPage sign-in on this device.'; }
+      }
+    }
   }
   return result;
 }
@@ -163,10 +227,11 @@ ON.submit['edu-login'] = (form, event) => {
   event.preventDefault();
   eduWork('Signing in to EduPage…', async () => {
     const school = $('#edu-school', form).value.trim();
-    const attempt = eduCall('login', { school, username: $('#edu-user', form).value, password: $('#edu-password', form).value });
+    edu.school = school;
+    const remember = eduPublished && $('#edu-remember', form).checked;
+    const attempt = eduCall('login', { school, username: $('#edu-user', form).value, password: $('#edu-password', form).value, ...(remember ? { remember: 'yes' } : {}) });
     $('#edu-password', form).value = '';
     const result = await attempt;
-    edu.school = school;
     if (result.verification) edu.stage = 'verify';
     else await fetchEduRecords();
   });
