@@ -4,7 +4,7 @@
 const NAV = [
   ['today', 'Today', 'sun'], ['tasks', 'Tasks', 'tasks'], ['calendar', 'Calendar', 'calendar'], ['diary', 'Diary', 'diary'], ['focus', 'Focus', 'timer'],
   'Learn',
-  ['cards', 'Flashcards', 'cards'], ['exams', 'Exams', 'exam'], ['grades', 'Grades', 'star'], ['subjects', 'Subjects', 'book'],
+  ['cards', 'Flashcards', 'cards'], ['exams', 'Exams', 'exam'], ['grades', 'Grades', 'star'], ['subjects', 'Subjects', 'book'], ['edupage', 'EduPage', 'diary'],
   'Reflect',
   ['insights', 'Insights', 'chart'],
 ];
@@ -386,7 +386,7 @@ function paletteIndex(includeRecords) {
   for (const x of state.events) push('Calendar','Study blocks','calendar',x.title || 'Study block',() => openEventModal(x),
     hint('Study block',subjName(x.subjectId), day(x.date), x.start && x.start + '–' + x.end),x.date);
   for (const x of state.grades) push('Grades','Grades','star',x.title || 'Grade',() => openGradeModal(x),
-    hint('Grade',subjName(x.subjectId),x.value + '/' + (x.max || state.settings.gradeScale),day(x.date)),hint(x.date,x.kind));
+    hint('Grade',subjName(x.subjectId),x.eduId ? x.eduMark || 'Feedback' : x.value + '/' + (x.max || state.settings.gradeScale),day(x.date)),hint(x.date,x.kind,x.comment));
   return items;
 }
 
@@ -537,6 +537,7 @@ function boot() {
   if ('scrollRestoration' in history) history.scrollRestoration = 'manual';   // each screen opens at its own start (the Diary jumps to today)
   if (SANDBOX && /[?&]fresh\b/.test(location.search)) { localStorage.removeItem(STORE_KEY); localStorage.removeItem(BACKUP_KEY); }
   loadState();
+  clearExpiredEduTasks();
   loadReadingPlaces();
   /* index.html?demo opens straight into the sample workspace (nothing is saved until you change something) */
   if (!state.profile.onboarded && /[?&]demo\b/.test(location.search)) {
@@ -561,7 +562,7 @@ function boot() {
   setInterval(() => {
     if (document.hidden) return;
     const day = todayStr();
-    if (day !== _lastDay) { _lastDay = day; requestRender(); return; }
+    if (day !== _lastDay) { _lastDay = day; clearExpiredEduTasks(); requestRender(); return; }
     if ((['today', 'calendar'].includes(route.view) || (route.view === 'tasks' && ui.tasks.filter === 'today')) && !modalStack.length && !ui.taskOpen) requestRender();
   }, 30000);
   matchMedia('(prefers-color-scheme: light)').addEventListener('change', () => { applySettings(); requestRender(); });

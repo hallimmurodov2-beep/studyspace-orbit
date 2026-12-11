@@ -156,7 +156,7 @@ function classSheet() {
           <form class="quick" data-submit="class-hw" data-subject="${l.subjectId}" data-due="${next}">${icon('plus', 17)}<input name="q" autocomplete="off" placeholder="${t('What did the teacher set? e.g. “p. 54 ex. 3–7”')}" autofocus></form>
           ${next ? html`<div class="hint" style="margin-top:6px">${t('It will be due {day}, the next {subject} class. Add a date or “45m” to change it.', { day: fmtDate(next, 'long'), subject: s ? s.name : '' })}</div>` : ''}
         </div>
-        ${grades.length ? html`<div><div class="spread" style="margin-bottom:6px"><div class="eyebrow">${t('Recent grades')}</div>${avg != null ? html`<span class="small muted">${t(tr.name)}: <b class="num" style="color:var(--text)">${fmtGrade(avg)}</b></span>` : ''}</div><div class="row wrap" style="gap:6px">${grades.map(g => gradeBadge(g.value, g.max))}</div></div>` : ''}
+        ${grades.length ? html`<div><div class="spread" style="margin-bottom:6px"><div class="eyebrow">${t('Recent grades')}</div>${avg != null ? html`<span class="small muted">${t(tr.name)}: <b class="num" style="color:var(--text)">${fmtGrade(avg)}</b></span>` : ''}</div><div class="row wrap" style="gap:6px">${grades.map(recordedGradeBadge)}</div></div>` : ''}
       </div>
       <div class="modal-foot">
         <button type="button" class="btn ghost left" data-act="class-change" data-id="${l.id}" data-date="${date}">${icon('swap', 15)}<span>${changed ? t('Changed') : t('This day')}</span></button>

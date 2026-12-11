@@ -4,7 +4,10 @@
 const GRADE_KINDS = [['classwork', 'Classwork'], ['homework', 'Homework'], ['quiz', 'Quiz'], ['test', 'Test'], ['exam', 'Exam'], ['project', 'Project']];
 const LEVEL_CLS = ['danger', 'warn', 'accent', 'ok'];
 const gradeBadge = (value, max, big) => html`<span class="gbadge ${LEVEL_CLS[gradeLevel(value, max)]} ${big ? 'big' : ''} num">${max && max !== state.settings.gradeScale ? `${value}/${max}` : fmtGrade(value)}</span>`;
-const normGrade = g => (g.value / (g.max || state.settings.gradeScale)) * state.settings.gradeScale;
+function recordedGradeBadge(g) {
+  if (!g.eduId) return gradeBadge(g.value, g.max);
+  return html`<span class="gbadge edu-mark ${countsForAverage(g) ? LEVEL_CLS[gradeLevel(g.value, g.max)] : ''}" title="${g.eduMark || g.title}">${g.eduMark || 'Feedback'}</span>`;
+}
 const integerScale = () => state.settings.gradeScale !== 100;
 const lowestMark = () => ({ 5: 2, 10: 1 })[state.settings.gradeScale] ?? 0;
 /* the rounded report-card mark, shown as a solid badge */
@@ -39,7 +42,7 @@ function sparkline(vals, max, color, w = 96, h = 30) {
 function yearChartData(subjectId) {
   const ts = state.terms.slice().sort((a, b) => a.start.localeCompare(b.start)); if (!ts.length) return null;
   const scale = state.settings.gradeScale, start = ts[0].start, end = ts[ts.length - 1].end, span = Math.max(1, diffDays(end, start) + 1);
-  const gs = state.grades.filter(g => g.subjectId === subjectId && g.date >= start && g.date <= end).sort((a, b) => a.date.localeCompare(b.date));
+  const gs = state.grades.filter(g => g.subjectId === subjectId && countsForAverage(g) && g.date >= start && g.date <= end).sort((a, b) => a.date.localeCompare(b.date));
   const terms = ts.map(x => {
     let W = 0, S = 0;
     const list = gs.filter(g => inRange(g, x));
@@ -86,10 +89,6 @@ function yearChart(subjectId) {
   </div>`;
 }
 
-function gradeTotals(grades) {
-  return { weight: sum(grades, g => g.weight || 1), points: sum(grades, g => normGrade(g) * (g.weight || 1)) };
-}
-
 /* what the next grade must be to finish the term (or year) with the mark you want */
 function needCalc(subjectId, range) {
   const scale = state.settings.gradeScale, ints = integerScale();
@@ -105,7 +104,7 @@ function needCalc(subjectId, range) {
   const threshold = ints ? want - 0.5 : want;
   const need = (threshold * (W + w) - S) / w;
   let verdict, tone = '';
-  if (!gs.length) verdict = t('Add a grade first.');
+  if (!W) verdict = t('Add a grade first.');
   else if (need > scale + 1e-9) {
     const n = threshold >= scale ? Infinity : Math.ceil((threshold * W - S) / ((scale - threshold) * w) - 1e-9);
     verdict = Number.isFinite(n) ? t('{n} top marks of {s} at weight ×{w} would reach your goal.', { n, s: scale, w }) : t('A top score would bring your average closer to {m}.', { m: want });
@@ -191,7 +190,7 @@ VIEWS.grades = {
     ${hasData ? html`
     <div class="stat-row ${year ? 'no-print' : ''}">
       <div class="card pad stat"><div class="eyebrow">${year ? t('Year average') : t('Term average')}</div><div class="row" style="gap:12px;margin-top:8px">${ring((overall || 0) / scale, 62, 7, 'url(#orbitGrad)', '')}<div><div class="big-num">${fmtGrade(overall)}</div>${trendChip(overallTrend, prevName)}</div></div></div>
-      <div class="card pad stat"><div class="eyebrow">${t('Grades recorded')}</div><div class="big-num" style="margin-top:14px">${inTerm.length}</div><div class="small muted">${t('across {n}', { n: nt(withGrades.length, 'subject', 'subjects') })}</div></div>
+      <div class="card pad stat"><div class="eyebrow">${t('Grades recorded')}</div><div class="big-num" style="margin-top:14px">${inTerm.length}</div><div class="small muted">${t('across {n}', { n: nt(rows.filter(r => r.gs.length).length, 'subject', 'subjects') })}</div></div>
       ${best ? html`<div class="card pad stat"><div class="eyebrow">${t('Strongest')}</div><div class="row" style="gap:10px;margin-top:12px">${subjGlyph(best.s.id)}<div class="grow"><div class="h3 trunc">${best.s.name}</div><div class="small muted num">${fmtGrade(best.avg)}</div></div>${integerScale() ? markBadge(best.avg) : ''}</div></div>` : ''}
       ${weak && weak !== best ? html`<div class="card pad stat"><div class="eyebrow">${t('Needs attention')}</div><div class="row" style="gap:10px;margin-top:12px">${subjGlyph(weak.s.id)}<div class="grow"><div class="h3 trunc">${weak.s.name}</div><div class="small muted num">${fmtGrade(weak.avg)}</div></div>${integerScale() ? markBadge(weak.avg) : ''}</div></div>` : ''}
     </div>` : ''}
@@ -204,18 +203,18 @@ VIEWS.grades = {
         <button class="gsubject" data-act="grade-open" data-id="${s.id}">
           ${subjGlyph(s.id)}
           <div class="grow" style="text-align:left"><div class="h3 trunc">${s.name}</div><div class="tiny faint">${gs.length ? nt(gs.length, 'grade', 'grades') : official != null ? t('Official mark') : t('No grades this term')}</div></div>
-          <span class="hide-m">${sparkline(gs.map(normGrade), scale, s.color)}</span>
-          <div class="gmarks hide-m">${gs.slice(-6).map(g => gradeBadge(g.value, g.max))}</div>
+          <span class="hide-m">${sparkline(gs.filter(countsForAverage).map(normGrade), scale, s.color)}</span>
+          <div class="gmarks hide-m">${gs.slice(-6).map(recordedGradeBadge)}</div>
           <span class="gavg-wrap">${goalPill(goalStatus(s.id, range))}${trendChip(prev ? termTrend(s.id, range) : null, prevName)}${official != null ? html`<span class="chip ok hide-m">${icon('check', 12)}${t('final')}</span>` : avg != null ? html`<span class="small num muted">${fmtGrade(avg)}</span>` : ''}${integerScale() ? markBadge(avg, official != null ? '' : 'calc') : avg != null ? html`<span class="gavg num ${LEVEL_CLS[gradeLevel(avg, scale)]}">${fmtGrade(avg)}</span>` : html`<span class="gavg faint">—</span>`}</span>
           ${icon(open ? 'up' : 'down', 16, 'faint')}
         </button>
         ${open ? html`<div class="gdetail">
           <div class="col" style="gap:4px">
-            ${gs.slice().reverse().map(g => html`<button class="grade-item" data-act="edit-grade" data-id="${g.id}">${gradeBadge(g.value, g.max)}<span class="grow trunc" style="text-align:left">${g.title || t(GRADE_KINDS.find(k => k[0] === g.kind)?.[1] || 'Grade')}</span>${(g.weight || 1) > 1 ? html`<span class="chip">×${g.weight}</span>` : ''}<span class="chip hide-m">${t(GRADE_KINDS.find(k => k[0] === g.kind)?.[1] || 'Grade')}</span><span class="tiny faint num">${fmtDate(g.date, 'short')}</span></button>`)}
+            ${gs.slice().reverse().map(g => html`<button class="grade-item" data-act="edit-grade" data-id="${g.id}">${recordedGradeBadge(g)}<span class="grow trunc" style="text-align:left">${g.title || t(GRADE_KINDS.find(k => k[0] === g.kind)?.[1] || 'Grade')}</span>${(g.weight || 1) > 1 ? html`<span class="chip">×${g.weight}</span>` : ''}<span class="chip hide-m">${g.eduId ? 'EduPage' : t(GRADE_KINDS.find(k => k[0] === g.kind)?.[1] || 'Grade')}</span><span class="tiny faint num">${fmtDate(g.date, 'short')}</span></button>`)}
             ${gs.length ? '' : html`<div class="small muted" style="padding:6px 8px">${t('No grades in {term} yet.', { term: range.name })}</div>`}
             <button class="btn sm soft" style="align-self:flex-start;margin-top:6px" data-act="new-grade" data-subject="${s.id}">${icon('plus', 14)}${t('Add grade')}</button>
           </div>
-          ${official != null ? html`<div class="needcalc"><div class="h3">${icon('check', 16, 'inl')} ${t('Final mark for {term}: {m}', { term: range.name, m: official })}</div><div class="small muted">${gs.length ? t('Your grades averaged {n}.', { n: fmtGrade(subjectAverage(s.id, range)) }) : t('Entered from your report card.')}</div><button class="btn sm" style="align-self:flex-start" data-act="term-marks" data-id="${range.id}" data-s="${s.id}">${icon('edit', 14)}${t('Change')}</button></div>` : needCalc(s.id, range)}
+          ${official != null ? html`<div class="needcalc"><div class="h3">${icon('check', 16, 'inl')} ${t('Final mark for {term}: {m}', { term: range.name, m: official })}</div><div class="small muted">${gs.some(countsForAverage) ? t('Your grades averaged {n}.', { n: fmtGrade(subjectAverage(s.id, range)) }) : t('Entered from your report card.')}</div><button class="btn sm" style="align-self:flex-start" data-act="term-marks" data-id="${range.id}" data-s="${s.id}">${icon('edit', 14)}${t('Change')}</button></div>` : needCalc(s.id, range)}
         </div>` : ''}
       </div>`; })}</div>`}
     ${state.subjects.length && !hasData ? html`<div class="hint" style="margin-top:12px">${t('Record marks as you get them — Studyspace keeps the averages and tells you what you need next.')}</div>` : ''}`;
@@ -223,6 +222,14 @@ VIEWS.grades = {
 };
 
 function openGradeModal(grade, pre = {}) {
+  if (grade?.eduId) {
+    openModal({ title: grade.title, cls: 'narrow',
+      body: html`<div class="col" style="gap:12px"><div class="row wrap">${recordedGradeBadge(grade)}<b>${subjName(grade.subjectId)}</b></div>
+        <div class="small muted">${['EduPage', grade.date && fmtDate(grade.date, 'full'), countsForAverage(grade) ? 'Weight ×' + grade.weight : 'Excluded from averages'].filter(Boolean).join(' · ')}</div>
+        ${grade.comment ? html`<p class="edu-comment">${grade.comment}</p>` : ''}</div>`,
+      foot: html`<button type="button" class="btn primary" data-close>Done</button>` });
+    return;
+  }
   if (!state.subjects.length) { toast(t('Add a subject first.')); go('subjects'); return; }
   const scale = state.settings.gradeScale;
   const g = grade || { subjectId: pre.subjectId || ui.grades.open || state.subjects[0].id, title: pre.title || '', kind: pre.kind || 'classwork', value: '', max: scale, weight: pre.weight || 1, date: pre.date || todayStr() };

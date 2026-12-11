@@ -31,6 +31,10 @@ function subjectsHome() {
     : html`<div class="card">${emptyState('book', t('No subjects yet'), t('Subjects give your tasks, grades and study time their colour.'), html`<button class="btn primary" data-act="new-subject">${icon('plus', 16)}${t('Add subject')}</button>`)}</div>`}`;
 }
 
+function subjectGradeRow(g) {
+  return html`<button class="grade-item" data-act="edit-grade" data-id="${g.id}">${recordedGradeBadge(g)}<span class="grow trunc" style="text-align:left">${g.title || t(GRADE_KINDS.find(k => k[0] === g.kind)?.[1] || 'Grade')}</span><span class="tiny faint">${g.date ? fmtDate(g.date, 'short') : 'Undated'}</span></button>`;
+}
+
 function subjectPage(s) {
   const st = subjectStats(s.id), today = todayStr();
   const tasks = sortTasks(openTasks().filter(x => x.subjectId === s.id));
@@ -67,7 +71,7 @@ function subjectPage(s) {
     </div>
     <div class="col" style="gap:18px">
       <section class="card pad"><div class="card-head"><h2 class="h2">${t('Latest grades')}</h2><button class="btn sm ghost" data-act="new-grade" data-subject="${s.id}">${icon('plus', 14)}${t('Add')}</button></div>
-        ${grades.length ? html`<div class="col" style="gap:2px">${grades.slice(0, 6).map(g => html`<button class="grade-item" data-act="edit-grade" data-id="${g.id}">${gradeBadge(g.value, g.max)}<span class="grow trunc" style="text-align:left">${g.title || t(GRADE_KINDS.find(k => k[0] === g.kind)?.[1] || 'Grade')}</span><span class="tiny faint">${fmtDate(g.date, 'short')}</span></button>`)}</div>` : html`<div class="small muted">${t('No grades recorded yet.')}</div>`}
+        ${grades.length ? html`<div class="col" style="gap:2px">${grades.slice(0, 6).map(subjectGradeRow)}${grades.length > 6 ? html`<details data-key="older-grades-${s.id}"><summary class="linkbtn">Show ${grades.length - 6} older</summary>${grades.slice(6).map(subjectGradeRow)}</details>` : ''}</div>` : html`<div class="small muted">${t('No grades recorded yet.')}</div>`}
       </section>
       ${exams.length ? html`<section class="card pad"><div class="card-head"><h2 class="h2">${t('Exams')}</h2><a class="btn sm ghost" href="#/exams">${t('All')}${icon('right', 14)}</a></div>
         <div class="col" style="gap:10px">${exams.map(e => html`<a class="row" href="#/exams" style="gap:12px"><div class="countdown" style="--c:${s.color}"><b class="num">${diffDays(e.date, today)}</b><span>${tn(diffDays(e.date, today), 'day', 'days')}</span></div><div class="grow"><div class="trunc" style="font-weight:600">${e.title}</div><div class="tiny faint">${fmtDate(e.date, 'long')}</div></div></a>`)}</div></section>` : ''}

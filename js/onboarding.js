@@ -65,7 +65,7 @@ ACT['onb-finish'] = el => {
   const how = el.dataset.how;
   const profile = { name: onb.name, school: onb.school, grade: onb.grade, onboarded: true };
   const settings = { theme: state.settings.theme, accent: state.settings.accent, gradeScale: state.settings.gradeScale };
-  const done = () => { location.hash = '#/today'; requestRender(); if (how !== 'fresh') return; setTimeout(() => toast(t('Welcome! Paste your timetable to fill in the week.'), { ms: 7000, action: t('Paste timetable'), onAction: () => { go('settings/timetable'); openTimetablePaste(); } }), 600); };
+  const done = () => { location.hash = route.view === 'edupage' ? '#/edupage' : '#/today'; requestRender(); if (how !== 'fresh') return; setTimeout(() => toast(t('Welcome! Paste your timetable to fill in the week.'), { ms: 7000, action: t('Paste timetable'), onAction: () => { go('settings/timetable'); openTimetablePaste(); } }), 600); };
   if (how === 'demo') { state = normalizeState(demoState(profile, settings)); applySettings(); saveNow(); done(); return; }
   if (how === 'legacy') {
     const l = findLegacyLocal(); if (!l) return;

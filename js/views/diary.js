@@ -25,7 +25,7 @@ function diaryTask(x, action = 'toggle-task') {
     <button class="dy-title" data-act="open-task" data-id="${x.id}">${x.title}</button>
   </div>`;
 }
-const diaryMark = g => html`<button class="dy-g" data-act="edit-grade" data-id="${g.id}" title="${g.title || ''}">${gradeBadge(g.value, g.max)}</button>`;
+const diaryMark = g => html`<button class="dy-g" data-act="edit-grade" data-id="${g.id}" title="${g.title || ''}">${recordedGradeBadge(g)}</button>`;
 
 function diaryDay(d) {
   const { date } = d, today = todayStr();

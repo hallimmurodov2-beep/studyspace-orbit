@@ -853,3 +853,13 @@ textarea.tp-bells { font-family: var(--mono); font-size: 12.5px; }
 .history-entry strong { font-size: 14px; overflow-wrap: anywhere; }
 .history-entry .grow { min-width: 0; flex-basis: 50%; }
 .modal-foot:has([data-history-count]) { flex-wrap: wrap; }
+
+/* Local EduPage reader */
+.edu-page, .edu-form { display: grid; gap: 16px; }
+.edu-page { max-width: 760px; }
+.edu-page > .seg, .edu-form > button { justify-self: start; }
+.edu-form { max-width: 460px; }
+.edu-record { overflow-wrap: anywhere; }
+.edu-record p { white-space: pre-line; }
+.edu-mark { display: inline-block; min-width: 2em; max-width: 9em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: center; align-content: center; }
+.edu-comment { white-space: pre-wrap; overflow-wrap: anywhere; }

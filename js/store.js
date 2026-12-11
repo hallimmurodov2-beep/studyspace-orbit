@@ -379,12 +379,22 @@ const inRange = (g, range) => !range || (g.date >= range.start && g.date <= rang
 /* the mark a school writes on the report card: averages are rounded half-up (8.5 → 9) */
 const roundMark = v => (v == null ? null : Math.floor(v + 0.5 + 1e-9));
 
+const normGrade = g => g.value / (g.max || state.settings.gradeScale) * state.settings.gradeScale;
+const countsForAverage = g => g.value != null && g.value !== '' && Number.isFinite(+g.value) && !(g.eduId && g.weight === 0);
+function gradeTotals(grades) {
+  let weight = 0, points = 0, count = 0;
+  for (const g of grades) {
+    if (!countsForAverage(g)) continue;
+    const w = Number(g.weight) || 1;
+    weight += w;
+    points += normGrade(g) * w;
+    count++;
+  }
+  return { weight, points, count };
+}
 function subjectAverage(subjectId, range) {
-  const gs = state.grades.filter(g => g.subjectId === subjectId && inRange(g, range));
-  if (!gs.length) return null;
-  const scale = state.settings.gradeScale;
-  const w = sum(gs, g => g.weight || 1);
-  return sum(gs, g => (g.value / (g.max || scale)) * scale * (g.weight || 1)) / w;
+  const { weight, points } = gradeTotals(state.grades.filter(g => g.subjectId === subjectId && inRange(g, range)));
+  return weight ? points / weight : null;
 }
 /* ── official term marks: what the school actually wrote on the report card ── */
 function officialMark(subjectId, termId) { const v = (state.termMarks[subjectId] || {})[termId]; return v == null ? null : v; }
@@ -418,12 +428,12 @@ function goalStatus(subjectId, term) {
   const official = officialMark(subjectId, term.id);
   if (official != null) return { goal, mark: official, final: true, met: official >= goal };
   const gs = state.grades.filter(g => g.subjectId === subjectId && inRange(g, term));
-  const W = sum(gs, g => g.weight || 1), S = sum(gs, g => g.value / (g.max || scale) * scale * (g.weight || 1));
+  const { weight: W, points: S, count } = gradeTotals(gs);
   const avg = W ? S / W : null, mark = avg == null ? null : ints ? roundMark(avg) : Math.round(avg);
   const threshold = ints ? goal - 0.5 : goal;                     // half-up rounding: a 9 needs an average of 8.5
   const raw = threshold * (W + 1) - S;                           // the next grade, counted once
-  const out = { goal, avg, mark, final: false, met: mark != null && mark >= goal, graded: gs.length };
-  if (!gs.length) return { ...out, need: null };
+  const out = { goal, avg, mark, final: false, met: mark != null && mark >= goal, graded: count };
+  if (!count) return { ...out, need: null };
   if (raw > scale + 1e-9) {
     const n = threshold >= scale ? Infinity : Math.ceil((threshold * W - S) / (scale - threshold) - 1e-9);
     return { ...out, need: Infinity, run: isFinite(n) && n <= 12 ? n : null };
