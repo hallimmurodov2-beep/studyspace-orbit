@@ -65,6 +65,7 @@ function eduRecords() {
     <span class="small muted grow">${edu.school}${edu.refreshed ? ' · Fetched at ' + edu.refreshed : ''}</span>
     <button class="btn sm" data-act="edu-refresh" ${edu.busy ? raw('disabled') : ''}>${icon('repeat', 15)}Refresh</button>
     <button class="btn sm ghost" data-act="edu-disconnect" ${edu.busy ? raw('disabled') : ''}>Disconnect</button></div>
+    ${eduAlertControls()}
     ${edu.summary ? html`<div class="small muted">${edu.summary} · <a class="linkbtn" href="#/grades">Grades</a> · <a class="linkbtn" href="#/tasks">Tasks</a></div>` : ''}
     <div class="seg">${Object.entries(eduSections).map(([id, [label]]) => html`<button class="${edu.tab === id ? 'on' : ''}"
         aria-pressed="${String(edu.tab === id)}" data-act="edu-tab" data-id="${id}">${label}</button>`)}</div>
@@ -91,7 +92,7 @@ VIEWS.edupage = { title: 'EduPage', render() {
   else content = html`<p role="status">Connecting to EduPage…</p>`;
   return html`<div class="page-head"><h1 class="h1">EduPage</h1></div><div class="edu-page">${content}
     <p role="status" aria-live="polite" class="small">${edu.busy || edu.message}</p></div>`;
-}, after: checkEduConnector };
+}, after() { checkEduConnector(); prepareEduAlerts(); } };
 
 function readEduDevice() {
   try {
@@ -102,6 +103,7 @@ function readEduDevice() {
 }
 
 function forgetEdu(removeDevice = true) {
+  if (removeDevice && eduDeviceId) stopEduAlerts(eduDeviceId).catch(() => {});
   if (removeDevice && eduDeviceId && readEduDevice()?.id === eduDeviceId) localStorage.removeItem(EDU_DEVICE_KEY);
   eduGeneration++;
   eduDeviceId = '';
@@ -200,7 +202,9 @@ async function fetchEduRecords() {
   edu.busy = 'Reading your school records…';
   requestRender();
   eduNextRead = Date.now() + EDU_REFRESH_MS;
-  const data = await eduCall('records');
+  const alertFields = eduAlertFields();
+  const data = await eduCall('records', alertFields);
+  if (data.alertsEnabled === false && eduAlertSetting()?.device === alertFields.device && alertFields.device) localStorage.removeItem(EDU_ALERT_KEY);
   applyEduSnapshot(data);
   edu.refreshed = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 }
