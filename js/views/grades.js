@@ -54,6 +54,7 @@ function yearChartData(subjectId) {
   const yMin = scale === 100 ? Math.max(0, Math.min(50, Math.floor((lo - 10) / 10) * 10)) : Math.max(lowestMark(), Math.min(Math.floor(lo) - 1, scale - 4));
   return { start, end, span, scale, yMin, terms, grades: gs };
 }
+const shortTermName = name => { const m = /^(\d+)\D*\s(quarter|semester|term)$/i.exec(name); return m ? m[2][0].toUpperCase() + m[1] : name; };
 function yearChart(subjectId) {
   const d = yearChartData(subjectId); if (!d) return '';
   const today = todayStr(), now = termOf(today);
@@ -63,13 +64,12 @@ function yearChart(subjectId) {
   const step = d.scale === 100 ? 10 : d.scale - d.yMin > 6 ? 2 : 1, ticks = [];
   for (let v = d.scale; v >= d.yMin; v -= step) ticks.push(v);
   const months = pd(d.start).getDate() <= 7 ? [d.start] : [];
-  const shortName = name => { const m = /^(\d+)\D*\s(quarter|semester|term)$/i.exec(name); return m ? m[2][0].toUpperCase() + m[1] : name; };
   for (let m = pd(d.start), i = 0; i < 14; i++) { m = new Date(m.getFullYear(), m.getMonth() + 1, 1, 12); const s = ymd(m); if (s > d.end) break; months.push(s); }
   const seen = new Map();
   const dots = d.grades.map(g => { const v = normGrade(g), k = g.date + '|' + v, n = seen.get(k) || 0; seen.set(k, n + 1); return { g, v, n }; });
   return html`<div class="ychart" data-key="ychart-${subjectId}">
     <div class="yc-terms">${d.terms.map(x => html`<button class="yc-term ${now && now.id === x.term.id ? 'now' : ''}" style="flex:${diffDays(x.term.end, x.term.start) + 1}" data-act="term-marks" data-id="${x.term.id}" data-s="${subjectId}" title="${x.official != null ? t('Official mark') : x.result != null ? t('Running average: {n}', { n: fmtGrade(x.result) }) : t('Enter the mark')}">
-      <span class="trunc yc-name">${t(x.term.name)}</span><span class="yc-short">${shortName(x.term.name)}</span>${x.result != null ? markBadge(x.result, x.official != null ? 'sm' : 'calc sm') : ''}</button>`)}</div>
+      <span class="trunc yc-name">${t(x.term.name)}</span><span class="yc-short trunc">${shortTermName(x.term.name)}</span>${x.result != null ? markBadge(x.result, x.official != null ? 'sm' : 'calc sm') : ''}</button>`)}</div>
     <div class="yc-plot">
       ${ticks.map(v => html`<span class="yc-y num" style="top:${f(Y(v))}%">${v}</span>`)}
       <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
@@ -141,7 +141,17 @@ function prevTerm(range) {
 
 function termPicker(range) {
   const ts = state.terms.slice().sort((a, b) => a.start.localeCompare(b.start)), now = currentTerm();
-  return html`<div class="chips-scroll termpick">${ts.map(x => html`<button class="chip ${range.id === x.id ? 'on' : ''}" data-act="grade-term" data-id="${x.id}">${t(x.name)}${now && now.id === x.id ? html`<i class="dot" style="--c:${range.id === x.id ? '#fff' : 'var(--accent)'}"></i>` : ''}</button>`)}<button class="chip ${range.id === 'year' ? 'on' : ''}" data-act="grade-term" data-id="year">${icon('layers', 12)}${t('Report card')}</button></div>`;
+  return html`<div class="chips-scroll termpick" role="group" aria-label="Grading period">${ts.map(x => html`<button class="chip ${range.id === x.id ? 'on' : ''}" aria-pressed="${String(range.id === x.id)}" aria-label="${t(x.name)}" data-act="grade-term" data-id="${x.id}"><span class="yc-name">${t(x.name)}</span><span class="yc-short trunc">${shortTermName(x.name)}</span>${now && now.id === x.id ? html`<i class="dot" style="--c:currentColor"></i>` : ''}</button>`)}<button class="chip ${range.id === 'year' ? 'on' : ''}" aria-pressed="${String(range.id === 'year')}" data-act="grade-term" data-id="year">${icon('layers', 14)}${t('Report card')}</button></div>`;
+}
+
+function gradeHighlight(label, row) {
+  return html`<a href="#/subjects/${row.s.id}" class="card pad stat click grade-highlight">
+    <div class="eyebrow">${label}${icon('arrow', 15, 'faint')}</div>
+    <div class="row">${subjGlyph(row.s.id)}
+      <div class="grow"><div class="h3 trunc" title="${row.s.name}">${row.s.name}</div>
+      <div class="small muted num">${fmtGrade(row.avg)} / ${state.settings.gradeScale}</div></div>
+    </div>
+  </a>`;
 }
 
 function reportCard() {
@@ -157,7 +167,7 @@ function reportCard() {
     <div class="rc-row rc-head" style="--n:${ts.length}"><span>${t('Subject')}</span>${ts.map(x => html`<span title="${fmtDate(x.start, 'short')} – ${fmtDate(x.end, 'short')}">${t(x.name)}</span>`)}<span>${t('Year')}</span></div>
     ${rows.map(({ s, marks, year }) => html`<div class="rc-row" style="--n:${ts.length};--c:${s.color}" data-key="rc-${s.id}">
       <span class="row" style="gap:10px;min-width:0">${subjGlyph(s.id, 'sm')}<b class="trunc">${s.name}</b></span>
-      ${marks.map((m, i) => { const off = officialMark(s.id, ts[i].id) != null; return html`<button class="rc-cell" data-act="term-marks" data-id="${ts[i].id}" data-s="${s.id}" title="${m == null ? t('Enter the mark') : off ? t('Official mark') : t('Running average: {n}', { n: fmtGrade(m) })}">${m == null ? html`<span class="gmark empty">${ts[i].start > todayStr() ? '·' : '+'}</span>` : markBadge(m, off ? '' : 'calc')}</button>`; })}
+      ${marks.map((m, i) => { const off = officialMark(s.id, ts[i].id) != null; return html`<button class="rc-cell" aria-label="${s.name}, ${t(ts[i].name)}, ${m == null ? t('Enter the mark') : fmtGrade(m)}" data-act="term-marks" data-id="${ts[i].id}" data-s="${s.id}" title="${m == null ? t('Enter the mark') : off ? t('Official mark') : t('Running average: {n}', { n: fmtGrade(m) })}">${m == null ? html`<span class="gmark empty">${ts[i].start > todayStr() ? '·' : '+'}</span>` : markBadge(m, off ? '' : 'calc')}</button>`; })}
       <span class="rc-cell">${year != null ? html`<span class="small num muted" style="margin-right:6px">${fmtGrade(year)}</span>` : ''}${markBadge(year, anyOfficial ? '' : 'calc')}</span>
     </div>`)}
     <div class="rc-row rc-foot" style="--n:${ts.length}"><span>${t('Average')}</span>${overall.map(v => html`<span class="rc-cell num">${fmtGrade(v)}</span>`)}<span class="rc-cell num"><b>${fmtGrade(mean(rows.map(r => r.year)))}</b></span></div>
@@ -182,31 +192,47 @@ VIEWS.grades = {
     const goalSts = year ? [] : state.subjects.map(s => goalStatus(s.id, range)).filter(Boolean), goalsMet = goalSts.filter(g => g.met).length;
     const daysLeft = !year && range.end >= todayStr() && range.start <= todayStr() ? diffDays(range.end, todayStr()) : null;
     return html`
-    <div class="page-head ${year ? 'no-print' : ''}">
-      <div><h1 class="h1">${t('Grades')}</h1><div class="sub">${t('{n}-point scale', { n: scale === 100 ? 100 : scale })} · ${year ? t('whole year') : html`${range.name}, ${fmtDate(range.start, 'short')} – ${fmtDate(range.end, 'short')}${daysLeft != null ? html` · <b>${t('{n} left', { n: nt(daysLeft, 'day', 'days') })}</b>` : ''}`}${goalSts.length ? html` · <button class="linkbtn" data-act="goals" data-id="${range.id}">${t('goals {a} of {b} on track', { a: goalsMet, b: goalSts.length })}</button>` : ''} · <a href="#/settings/study" style="color:var(--accent);font-weight:600">${t('change')}</a></div></div>
-      <div class="row wrap no-print">${!year && state.subjects.length ? html`<button class="btn" data-act="grade-forecast" data-term="${range.id}">${icon('chart', 16)}Grade forecast</button>` : ''}${year ? html`<button class="btn hide-m" data-act="diary-print">${icon('download', 16)}${t('Print')}</button>` : html`<button class="btn" data-act="goals" data-id="${range.id}">${icon('target', 16)}${t('Goals')}</button>`}<button class="btn" data-act="term-marks" data-id="${year ? '' : range.id}">${icon('layers', 16)}${t('Term marks')}</button><button class="btn primary" data-act="new-grade">${icon('plus', 16)}${t('Add grade')}</button></div>
+    <div class="page-head grade-heading ${year ? 'no-print' : ''}">
+      <div><h1 class="h1">${t('Grades')}</h1><div class="sub">${year ? t('Whole year') : html`${fmtDate(range.start)} – ${fmtDate(range.end)}${daysLeft != null ? html` · ${nt(daysLeft, 'day', 'days')} left` : ''}`} · <a href="#/settings/study" title="Change grading scale">${t('{n}-point scale', { n: scale })}${icon('settings', 13)}</a></div></div>
+      <div class="row wrap grade-actions no-print">${!year && state.subjects.length ? html`<button class="btn" data-act="grade-forecast" data-term="${range.id}">${icon('chart', 16)}Grade forecast</button>` : ''}${year ? html`<button class="btn hide-m" data-act="diary-print">${icon('download', 16)}${t('Print')}</button>` : html`<button class="btn" data-act="goals" data-id="${range.id}">${icon('target', 16)}${t('Goals')}${goalSts.length ? html`<span class="goal-total num" title="Goals on track">${goalsMet}/${goalSts.length}</span>` : ''}</button>`}<button class="btn" data-act="term-marks" data-id="${year ? '' : range.id}">${icon('layers', 16)}${t('Term marks')}</button><button class="btn primary" data-act="new-grade">${icon('plus', 16)}${t('Add grade')}</button></div>
     </div>
     ${termPicker(range)}
     ${hasData ? html`
-    <div class="stat-row ${year ? 'no-print' : ''}">
-      <div class="card pad stat"><div class="eyebrow">${year ? t('Year average') : t('Term average')}</div><div class="row" style="gap:12px;margin-top:8px">${ring((overall || 0) / scale, 62, 7, 'url(#orbitGrad)', '')}<div><div class="big-num">${fmtGrade(overall)}</div>${trendChip(overallTrend, prevName)}</div></div></div>
-      <div class="card pad stat"><div class="eyebrow">${t('Grades recorded')}</div><div class="big-num" style="margin-top:14px">${inTerm.length}</div><div class="small muted">${t('across {n}', { n: nt(rows.filter(r => r.gs.length).length, 'subject', 'subjects') })}</div></div>
-      ${best ? html`<div class="card pad stat"><div class="eyebrow">${t('Strongest')}</div><div class="row" style="gap:10px;margin-top:12px">${subjGlyph(best.s.id)}<div class="grow"><div class="h3 trunc">${best.s.name}</div><div class="small muted num">${fmtGrade(best.avg)}</div></div>${integerScale() ? markBadge(best.avg) : ''}</div></div>` : ''}
-      ${weak && weak !== best ? html`<div class="card pad stat"><div class="eyebrow">${t('Needs attention')}</div><div class="row" style="gap:10px;margin-top:12px">${subjGlyph(weak.s.id)}<div class="grow"><div class="h3 trunc">${weak.s.name}</div><div class="small muted num">${fmtGrade(weak.avg)}</div></div>${integerScale() ? markBadge(weak.avg) : ''}</div></div>` : ''}
+    <div class="stat-row progress-stats grade-stats ${year ? 'no-print' : ''}">
+      <div class="card pad stat"><div class="eyebrow">${year ? t('Year average') : t('Term average')}</div>
+        <div class="row grade-overall"><div><div class="big-num">${fmtGrade(overall)}</div>${trendChip(overallTrend, prevName) || html`<div class="small muted">out of ${scale}</div>`}</div>
+          ${ring((overall || 0) / scale, 48, 5, 'var(--accent)', icon('star', 17))}</div></div>
+      <div class="card pad stat"><div class="eyebrow">${t('Grades recorded')}</div><div class="big-num" style="margin-top:12px">${inTerm.length}</div><div class="small muted">${t('across {n}', { n: nt(rows.filter(r => r.gs.length).length, 'subject', 'subjects') })}</div></div>
+      ${best ? gradeHighlight(t('Strongest'), best) : ''}
+      ${weak && weak !== best ? gradeHighlight(t('Needs attention'), weak) : ''}
     </div>` : ''}
     ${!state.subjects.length ? html`<div class="card">${emptyState('star', t('Add your subjects first'), t('Grades are grouped by subject.'), html`<a class="btn primary" href="#/subjects">${t('Go to subjects')}</a>`)}</div>`
       : year ? reportCard()
-      : html`<div class="card gradebook">${rows.map(({ s, gs, avg }) => {
-      const open = ui.grades.open === s.id;
-      const official = officialMark(s.id, range.id);
+      : html`<div class="card gradebook">
+      <div class="grade-columns" aria-hidden="true"><span>${t('Subject')}</span><span class="grade-spark">${t('Trend')}</span><span class="grade-recent">${t('Recent grades')}</span>
+        ${goalSts.length ? html`<span class="grade-goal">${t('Goal')}</span>` : ''}
+        ${prevVals.length ? html`<span class="grade-change" title="Change from ${prevName}">${t('Change')}</span>` : ''}
+        ${integerScale() ? html`<span class="grade-avg">${t('Avg.')}</span>` : ''}
+        <span class="grade-result">${t('Mark')}</span>
+      </div>
+      ${rows.map(({ s, gs, avg, official }) => {
+      const open = ui.grades.open === s.id, goal = goalStatus(s.id, range);
+      const count = gs.length ? nt(gs.length, 'grade', 'grades') : official != null ? t('Official mark') : t('No grades this term');
+      const description = [s.name, count, official != null ? t('Final mark {m}', { m: official }) :
+        avg != null ? t('Average {n}', { n: fmtGrade(avg) }) : '', goal ? t('Goal {g}', { g: goal.goal }) : ''].filter(Boolean).join(', ');
+      const recent = gs.slice(-6), wide = recent.some(g => g.eduId || g.max && g.max !== scale);
       return html`<div class="grow-row ${open ? 'open' : ''}" data-key="gr-${s.id}" style="--c:${s.color}">
-        <button class="gsubject" data-act="grade-open" data-id="${s.id}">
-          ${subjGlyph(s.id)}
-          <div class="grow" style="text-align:left"><div class="h3 trunc">${s.name}</div><div class="tiny faint">${gs.length ? nt(gs.length, 'grade', 'grades') : official != null ? t('Official mark') : t('No grades this term')}</div></div>
-          <span class="hide-m">${sparkline(gs.filter(countsForAverage).map(normGrade), scale, s.color)}</span>
-          <div class="gmarks hide-m">${gs.slice(-6).map(recordedGradeBadge)}</div>
-          <span class="gavg-wrap">${goalPill(goalStatus(s.id, range))}${trendChip(prev ? termTrend(s.id, range) : null, prevName)}${official != null ? html`<span class="chip ok hide-m">${icon('check', 12)}${t('final')}</span>` : avg != null ? html`<span class="small num muted">${fmtGrade(avg)}</span>` : ''}${integerScale() ? markBadge(avg, official != null ? '' : 'calc') : avg != null ? html`<span class="gavg num ${LEVEL_CLS[gradeLevel(avg, scale)]}">${fmtGrade(avg)}</span>` : html`<span class="gavg faint">—</span>`}</span>
-          ${icon(open ? 'up' : 'down', 16, 'faint')}
+        <button class="gsubject" aria-label="${description}" aria-expanded="${String(open)}" data-act="grade-open" data-id="${s.id}">
+          <span class="row grade-name">${subjGlyph(s.id)}
+            <span class="grow"><span class="h3 trunc">${s.name}</span><span class="tiny faint">${count}</span></span>
+          </span>
+          <span class="grade-spark">${sparkline(gs.filter(countsForAverage).map(normGrade), scale, s.color)}</span>
+          <span class="grade-recent gmarks ${wide ? 'wide-marks' : ''}">${(wide ? recent.slice(-3) : recent).map(recordedGradeBadge)}</span>
+          ${goalSts.length ? html`<span class="grade-goal">${goalPill(goal)}</span>` : ''}
+          ${prevVals.length ? html`<span class="grade-change">${trendChip(termTrend(s.id, range), prevName)}</span>` : ''}
+          ${integerScale() ? html`<span class="grade-avg small num muted">${official != null ? t('Final') : fmtGrade(avg)}</span>` : ''}
+          <span class="grade-result">${integerScale() ? markBadge(avg, official != null ? '' : 'calc') : avg != null ? html`<span class="gavg num ${LEVEL_CLS[gradeLevel(avg, scale)]}">${fmtGrade(avg)}</span>` : html`<span class="gavg faint">—</span>`}</span>
+          ${icon('down', 16, 'faint')}
         </button>
         ${open ? html`<div class="gdetail">
           <div class="col" style="gap:4px">

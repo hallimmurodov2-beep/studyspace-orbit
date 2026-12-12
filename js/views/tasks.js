@@ -77,13 +77,16 @@ function projectProgress(p) {
 function tasksRail(f, todayCount) {
   const counts = { all: openTasks().length, today: todayCount, week: filterTasks('week').length, overdue: filterTasks('overdue').length };
   const activeProjects = state.projects.filter(p => p.status !== 'archived');
-  return html`<aside class="rail">
-    ${TASK_FILTERS.map(([k, label, ic]) => html`<button class="rail-item ${f === k ? 'on' : ''}" data-act="task-filter" data-f="${k}">${icon(ic, 16)}<span class="grow trunc">${t(label)}</span>${counts[k] ? html`<small class="${k === 'overdue' ? 'hot' : ''}">${counts[k]}</small>` : ''}</button>`)}
+  return html`<aside class="rail" aria-label="Task filters">
+    ${TASK_FILTERS.map(([k, label, ic]) => html`<button class="rail-item ${f === k ? 'on' : ''}" aria-pressed="${String(f === k)}" data-act="task-filter" data-f="${k}">${icon(ic, 16)}<span class="grow trunc">${t(label)}</span>${counts[k] ? html`<small class="${k === 'overdue' ? 'hot' : ''}">${counts[k]}</small>` : ''}</button>`)}
     <div class="rail-label">${t('Projects')}<button class="btn icon sm ghost" data-act="new-project" title="${t('New project')}">${icon('plus', 14)}</button></div>
-    ${activeProjects.map(p => { const pr = projectProgress(p); return html`<button class="rail-item ${f === 'project:' + p.id ? 'on' : ''}" data-act="task-filter" data-f="project:${p.id}"><i class="dot" style="--c:${p.color || subjColor(p.subjectId)}"></i><span class="grow trunc">${p.title}</span><small>${Math.round(pr.pct * 100)}%</small></button>`; })}
+    ${activeProjects.map(p => { const pr = projectProgress(p); return html`<button class="rail-item task-project ${f === 'project:' + p.id ? 'on' : ''}" aria-pressed="${String(f === 'project:' + p.id)}" data-act="task-filter" data-f="project:${p.id}" title="${p.title}" style="--c:${p.color || subjColor(p.subjectId)}">
+      ${icon('folder', 16)}<span class="grow trunc">${p.title}</span><small>${Math.round(pr.pct * 100)}%</small>
+      <span class="project-meter"><i style="width:${pr.pct * 100}%"></i></span>
+    </button>`; })}
     ${activeProjects.length ? '' : html`<div class="tiny faint" style="padding:2px 10px 8px">${t('Group big assignments into projects.')}</div>`}
     <div class="rail-label">${t('Subjects')}</div>
-    ${state.subjects.map(s => { const n = openTasks().filter(x => x.subjectId === s.id).length; return html`<button class="rail-item ${f === 'subject:' + s.id ? 'on' : ''}" data-act="task-filter" data-f="subject:${s.id}"><span class="grow trunc">${subjectLabel(s.id)}</span>${n ? html`<small>${n}</small>` : ''}</button>`; })}
+    ${state.subjects.map(s => { const n = openTasks().filter(x => x.subjectId === s.id).length; return html`<button class="rail-item ${f === 'subject:' + s.id ? 'on' : ''}" aria-pressed="${String(f === 'subject:' + s.id)}" data-act="task-filter" data-f="subject:${s.id}"><span class="grow trunc">${subjectLabel(s.id)}</span>${n ? html`<small>${n}</small>` : ''}</button>`; })}
   </aside>`;
 }
 
@@ -127,6 +130,25 @@ function taskBoard(list, studyBlocks) {
     </div>`; })}</div>`;
 }
 
+function taskSection(group, options) {
+  const { key, items, label, cls } = group;
+  const scope = JSON.stringify([ui.tasks.filter, ui.tasks.group, key]);
+  const collapsed = ui.tasks.collapsed?.has(scope);
+  const estimate = key === 'done' ? 0 : sum(items, x => x.est);
+  return html`<section data-key="g-${key}" class="task-section">
+    <h2><button class="group-head ${cls || ''}" aria-expanded="${String(!collapsed)}" data-act="task-fold" data-scope="${scope}">
+      ${icon('down', 15)}<span class="trunc">${label}</span><small class="num">${items.length}</small>
+      ${estimate ? html`<small class="group-time num">${icon('clock', 13)}${fmtDur(estimate)}</small>` : ''}
+    </button></h2>
+    <div class="card tasklist framed" ${collapsed ? raw('hidden') : ''}>${items.map(x => taskRow(x, { studyStart: options.studyBlocks?.get(x.id)?.start, noProject: options.noProject, noSubject: options.noSubject }))}</div>
+  </section>`;
+}
+ACT['task-fold'] = el => setUI(u => {
+  const collapsed = u.tasks.collapsed ||= new Set();
+  const key = el.dataset.scope;
+  if (collapsed.has(key)) collapsed.delete(key); else collapsed.add(key);
+});
+
 VIEWS.tasks = {
   title: 'Tasks', icon: 'tasks',
   render(arg = '') {
@@ -159,8 +181,8 @@ VIEWS.tasks = {
     <div class="page-head">
       <div><h1 class="h1">${exam ? exam.title : t('Tasks')}</h1><div class="sub">${f === 'done' ? nt(list.length, 'task completed', 'tasks completed') : html`${nt(openList.filter(isOpen).length, 'open task', 'open tasks')}${totalEst ? html` · ${t('about {n} of work', { n: fmtDur(totalEst) })}` : ''}`}</div></div>
       <div class="row wrap task-view-controls">
-        ${f === 'done' ? '' : html`<div class="seg">${[['date', 'Date'], ['subject', 'Subject'], ['priority', 'Priority']].map(([k, l]) => html`<button class="${ui.tasks.group === k && !board ? 'on' : ''}" data-act="task-group" data-g="${k}">${t(l)}</button>`)}</div>
-        <div class="seg"><button class="${board ? '' : 'on'}" data-act="task-layout" data-l="list" title="${t('List')}">${icon('list', 15)}</button><button class="${board ? 'on' : ''}" data-act="task-layout" data-l="board" title="${t('Board')}">${icon('board', 15)}</button></div>`}
+        ${f === 'done' ? '' : html`<div class="seg" role="group" aria-label="Group list by">${[['date', 'Date'], ['subject', 'Subject'], ['priority', 'Priority']].map(([k, l]) => html`<button class="${ui.tasks.group === k && !board ? 'on' : ''}" aria-pressed="${String(ui.tasks.group === k && !board)}" data-act="task-group" data-g="${k}">${t(l)}</button>`)}</div>
+        <div class="seg" role="group" aria-label="Task layout"><button class="${board ? '' : 'on'}" aria-pressed="${String(!board)}" data-act="task-layout" data-l="list" title="${t('List')}">${icon('list', 15)}</button><button class="${board ? 'on' : ''}" aria-pressed="${String(board)}" data-act="task-layout" data-l="board" title="${t('Board')}">${icon('board', 15)}</button></div>`}
       </div>
     </div>
     <div class="tasks-layout">
@@ -177,16 +199,17 @@ VIEWS.tasks = {
         </div>
         ${project ? projectHeader(project) : ''}
         ${f === 'done' ? '' : html`<div>
-          <form class="quick" data-submit="inline-add" data-input="quick-parse" data-due="${defaults.due || ''}" data-subject="${defaults.subject || ''}" data-project="${defaults.project || ''}" data-exam="${defaults.exam || ''}">${icon('plus', 18)}<input name="q" autocomplete="off" placeholder="${exam || project || subject ? t('Add a task to {name}…', { name: title }) : t('Add a task — try “Essay draft fri 1h !!”')}"><button type="button" class="btn sm ghost paste-list" data-act="paste-assignments" aria-label="Paste a list of assignments">${icon('list', 15)} Paste list</button></form>
+          <form class="quick" data-submit="inline-add" data-input="quick-parse" data-due="${defaults.due || ''}" data-subject="${defaults.subject || ''}" data-project="${defaults.project || ''}" data-exam="${defaults.exam || ''}">
+            ${icon('plus', 18)}
+            <input name="q" autocomplete="off" aria-label="Add a task" enterkeyhint="done" placeholder="${exam || project || subject ? t('Add a task to {name}…', { name: title }) : (innerWidth < 600 ? 'Add a task…' : t('Add a task — try “Essay draft fri 1h !!”'))}">
+            <button type="submit" class="btn sm primary submit-task">Add task</button>
+            <button type="button" class="btn sm ghost paste-list" data-act="paste-assignments" aria-label="Paste a list of assignments">${icon('list', 15)} Paste list</button>
+          </form>
           <div class="parsed" id="inline-parsed" data-keep></div>
         </div>`}
-        ${board ? taskBoard(list, studyBlocks) : groups.length ? groups.map(g => html`
-          <section data-key="g-${g.key}">
-            <div class="group-head ${g.cls}"><span>${g.label}</span><small>${g.items.length}${sum(g.items, x => x.est) && f !== 'done' ? ` · ${fmtDur(sum(g.items, x => x.est))}` : ''}</small></div>
-            <div class="card tasklist framed">${g.items.map(x => taskRow(x, { studyStart: studyBlocks?.get(x.id)?.start, noProject: !!project, noSubject: !!subject || ui.tasks.group === 'subject' }))}</div>
-          </section>`)
+        ${board ? taskBoard(list, studyBlocks) : groups.length ? groups.map(g => taskSection(g, { studyBlocks, noProject: !!project, noSubject: !!subject || ui.tasks.group === 'subject' }))
           : completed.length ? '' : html`<div class="card">${emptyState(f === 'done' ? 'check' : 'tasks', f === 'overdue' ? t('Nothing overdue') : f === 'done' ? t('Nothing completed yet') : t('No tasks here'), f === 'overdue' ? t('You are on top of everything.') : f === 'done' ? t('Finished tasks will collect here.') : t('Type a task above — dates, durations and priority are understood automatically.'))}</div>`}
-        ${completed.length && !board ? html`<section><div class="group-head"><span>${t('Completed')}</span><small>${completed.length}</small></div><div class="card tasklist framed">${completed.map(x => taskRow(x, { noProject: !!project }))}</div></section>` : ''}
+        ${completed.length && !board ? taskSection({ key: 'done', label: t('Completed'), items: completed }, { noProject: !!project }) : ''}
       </div>
     </div>`;
   },
@@ -221,17 +244,17 @@ function taskDrawer(task) {
   const today = todayStr();
   const blocks = isOpen(task) ? state.events.filter(b => b.taskId === task.id && !b.done && b.date >= today)
     .sort((a, b) => a.date.localeCompare(b.date) || a.start.localeCompare(b.start) || a.end.localeCompare(b.end)) : [];
-  const seg = (field, opts, cur) => html`<div class="seg">${opts.map(([v, l, c]) => html`<button type="button" class="${String(cur) === String(v) ? 'on' : ''}" data-act="task-set" data-f="${field}" data-v="${v}" ${c ? raw(`style="--pc:${c}"`) : ''}>${c ? html`<i class="dot" style="--c:${c}"></i>` : ''}${t(l)}</button>`)}</div>`;
+  const seg = (field, opts, cur) => html`<div class="seg">${opts.map(([v, l, c]) => html`<button type="button" class="${String(cur) === String(v) ? 'on' : ''}" data-act="task-set" aria-pressed="${String(String(cur) === String(v))}" data-f="${field}" data-v="${v}" ${c ? raw(`style="--pc:${c}"`) : ''}>${c ? html`<i class="dot" style="--c:${c}"></i>` : ''}${t(l)}</button>`)}</div>`;
   return html`<div class="drawer-scrim" data-act="close-task"></div>
-  <aside class="drawer" id="drawer" data-key="drawer-${task.id}">
+  <aside class="drawer" role="dialog" aria-label="Task details" id="drawer" data-key="drawer-${task.id}">
     <div class="drawer-head">
-      <button class="check p${task.priority} ${task.status === 'done' ? 'done' : ''}" data-act="toggle-task" data-id="${task.id}">${icon('check', 13)}</button>
+      <button class="check p${task.priority} ${task.status === 'done' ? 'done' : ''}" data-act="toggle-task" data-id="${task.id}" aria-label="${isOpen(task) ? 'Complete task' : 'Reopen task'}">${icon('check', 13)}</button>
       <span class="eyebrow grow">${task.status === 'done' ? t('Completed') : t('Task')}</span>
-      <button class="btn icon sm ghost" data-act="task-menu" data-id="${task.id}">${icon('more', 16)}</button>
+      <button class="btn icon sm ghost" data-act="task-menu" aria-label="Task options" aria-haspopup="menu" data-id="${task.id}">${icon('more', 16)}</button>
       <button class="btn icon sm ghost" data-act="close-task" aria-label="${t('Close')}">${icon('x', 16)}</button>
     </div>
     <div class="drawer-body">
-      <textarea class="input bare drawer-title" rows="1" data-change="task-field" data-input="autogrow" data-f="title" placeholder="${t('Task title')}">${task.title}</textarea>
+      <textarea class="input bare drawer-title" aria-label="Task title" rows="1" data-change="task-field" data-input="autogrow" data-f="title" placeholder="${t('Task title')}">${task.title}</textarea>
       ${seg('status', [['todo', 'To do'], ['doing', 'In progress'], ['done', 'Done']], task.status)}
       <div class="form-grid">
         <label class="field"><span>${t('Subject')}</span><select class="select" data-change="task-field" data-f="subjectId">${subjectOptions(task.subjectId)}</select></label>
@@ -240,7 +263,7 @@ function taskDrawer(task) {
         <label class="field"><span>${t('Do it on')}</span><input type="date" class="input" value="${task.planned}" data-change="task-field" data-f="planned"></label>
       </div>
       <div class="row wrap" style="gap:6px;margin-top:-4px">
-        ${[[t('Today'), today], [t('Tomorrow'), addDays(today, 1)], ...(nextLessonDate(task.subjectId) ? [[t('Next class'), nextLessonDate(task.subjectId)]] : []), [t('Next week'), addDays(weekStart(today), 7)], [t('No date'), '']].map(([l, v]) => html`<button class="chip ${task.due === v ? 'on' : ''}" data-act="task-set" data-f="due" data-v="${v}">${l}</button>`)}
+        ${[[t('Today'), today], [t('Tomorrow'), addDays(today, 1)], ...(nextLessonDate(task.subjectId) ? [[t('Next class'), nextLessonDate(task.subjectId)]] : []), [t('Next week'), addDays(weekStart(today), 7)], [t('No date'), '']].map(([l, v]) => html`<button class="chip ${task.due === v ? 'on' : ''}" data-act="task-set" aria-pressed="${String(task.due === v)}" data-f="due" data-v="${v}">${l}</button>`)}
       </div>
       ${blocks.length ? drawerStudyBlocks(task, blocks, today) : ''}
       <div class="field"><span>${t('Priority')}</span>${seg('priority', [[0, 'None'], [1, 'Low', '#3d8bff'], [2, 'Medium', '#f2a52f'], [3, 'High', '#ff5d5d']], task.priority)}</div>
@@ -253,9 +276,9 @@ function taskDrawer(task) {
       <div class="field"><span>${t('Steps')}${task.steps.length ? ` · ${task.steps.filter(s => s.done).length}/${task.steps.length}` : ''}</span>
         <div>
           ${task.steps.map(st => html`<div class="step" data-key="st-${st.id}">
-            <button class="check sq ${st.done ? 'done' : ''}" data-act="toggle-step" data-s="${st.id}">${icon('check', 12)}</button>
-            <input class="input bare ${st.done ? 'struck' : ''}" value="${st.title}" data-change="step-title" data-s="${st.id}">
-            <button class="btn icon sm ghost" data-act="del-step" data-s="${st.id}">${icon('x', 13)}</button>
+            <button class="check sq ${st.done ? 'done' : ''}" aria-label="${st.done ? 'Reopen' : 'Complete'} ${st.title}" data-act="toggle-step" data-s="${st.id}">${icon('check', 12)}</button>
+            <input class="input bare ${st.done ? 'struck' : ''}" value="${st.title}" aria-label="Step title" data-change="step-title" data-s="${st.id}">
+            <button class="btn icon sm ghost" aria-label="Delete step ${st.title}" data-act="del-step" data-s="${st.id}">${icon('x', 13)}</button>
           </div>`)}
           <form class="step" data-submit="add-step">${icon('plus', 15, 'faint')}<input class="input bare" name="title" placeholder="${t('Add a step…')}" autocomplete="off"></form>
         </div>

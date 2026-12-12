@@ -5,34 +5,50 @@ const CONF = ['Not started', 'Shaky', 'Getting there', 'Solid'];
 
 function examCard(e) {
   const today = todayStr(), d = diffDays(e.date, today), r = examReadiness(e), c = subjColor(e.subjectId);
-  const past = d < 0;
+  const past = d < 0, collapsed = ui.exams.collapsed?.has(e.id) || false;
+  const solid = e.topics.filter(topic => topic.conf === 3).length;
   const linked = state.tasks.filter(x => x.examId === e.id);
   const openLinked = linked.filter(isOpen).length;
   return html`<section class="card exam ${past ? 'past' : ''}" data-key="exam-${e.id}" style="--c:${c}">
     <div class="exam-main">
       <div class="countdown big ${!past && d <= 3 ? 'hot' : ''}"><b class="num">${past ? icon('check', 26) : d}</b><span>${past ? t('done') : d === 0 ? t('today') : tn(d, 'day', 'days')}</span></div>
-      <div class="grow">
+      <div class="grow exam-description">
         <div class="row wrap" style="gap:8px"><h2 class="h2">${e.title}</h2>${subjChip(e.subjectId)}</div>
-        <div class="small muted" style="margin-top:3px">${fmtDate(e.date, 'long')}${e.time ? ` · ${e.time}` : ''}${e.room ? ` · ${e.room}` : ''}</div>
+        <div class="exam-when small muted"><span>${icon('calendar', 14)}<span class="hide-m">${fmtDate(e.date, 'long')}</span><span class="only-m">${fmtDate(e.date, 'short')}</span></span>
+          ${e.time ? html`<span>${icon('clock', 14)}${e.time}</span>` : ''}
+          ${e.room ? html`<span>${icon('pin', 14)}${e.room}</span>` : ''}</div>
         ${e.notes ? html`<div class="small faint" style="margin-top:4px;white-space:pre-wrap">${e.notes}</div>` : ''}
-        ${r != null ? html`<div class="row" style="margin-top:10px;gap:10px"><div class="bar grow"><i style="width:${r}%"></i></div><span class="small num" style="font-weight:650">${r}%</span><span class="tiny faint hide-m">${t('ready')}</span></div>` : ''}
       </div>
-      <button class="btn icon sm ghost" data-act="exam-menu" data-id="${e.id}" aria-label="${t('More')}">${icon('more', 16)}</button>
+      ${r != null ? html`<div class="exam-readiness">
+        <div class="row"><span class="small muted grow">${t('Readiness')}</span><b class="num">${r}%</b></div>
+        <div class="bar"><i style="width:${r}%"></i></div>
+      </div>` : ''}
+      <button class="btn icon sm ghost" data-act="exam-menu" data-id="${e.id}" aria-label="${t('More options for {title}', {title: e.title})}">${icon('more', 16)}</button>
     </div>
     <div class="exam-topics">
-      <div class="eyebrow">${t('Topics')}${e.topics.length ? html` · <span style="letter-spacing:0;text-transform:none;font-weight:500">${t('tap the bars to rate your confidence')}</span>` : ''}</div>
+      <button class="topics-toggle" data-act="toggle-topics" data-id="${e.id}" aria-expanded="${String(!collapsed)}">
+        ${icon('down', 16)}<span class="h3">${t('Topics')}</span>
+        ${e.topics.length ? html`<span class="small muted">${t('{n} of {total} solid', { n: solid, total: e.topics.length })}</span>` : ''}
+      </button>
+      <div class="topic-list" ${collapsed ? raw('hidden') : ''}>
       ${e.topics.map(tp => html`<div class="topic" data-key="tp-${tp.id}">
-        <button class="conf c${tp.conf || 0}" data-act="topic-conf" data-id="${e.id}" data-t="${tp.id}" aria-label="${t('Rate confidence for {topic}, currently {level}', {topic: tp.title, level: CONF[tp.conf || 0]})}" title="${t(CONF[tp.conf || 0])}"><i></i><i></i><i></i></button>
-        <input class="input bare" value="${tp.title}" data-change="topic-title" data-id="${e.id}" data-t="${tp.id}" aria-label="${t('Topic')}">
-        <span class="tiny faint hide-m">${t(CONF[tp.conf || 0])}</span>
+        <input class="input bare" value="${tp.title}" title="${tp.title}" data-change="topic-title" data-id="${e.id}" data-t="${tp.id}" aria-label="${t('Topic')}">
+        <button class="conf c${tp.conf || 0}" data-act="topic-conf" data-id="${e.id}" data-t="${tp.id}" aria-label="${t('Rate confidence for {topic}, currently {level}', {topic: tp.title, level: CONF[tp.conf || 0]})}" title="${t('Change confidence · {level}', {level: CONF[tp.conf || 0]})}">
+          <i></i><i></i><i></i><span>${t(CONF[tp.conf || 0])}</span>
+        </button>
         <button class="btn icon sm ghost topic-note ${tp.studyNote ? 'has-note' : ''}" data-act="topic-note" data-id="${e.id}" data-t="${tp.id}" aria-label="${t('Study note for {topic}', { topic: tp.title })}" title="${t('Study note')}">${icon('book', 15)}</button>
-        <button class="btn icon sm ghost" data-act="del-topic" data-id="${e.id}" data-t="${tp.id}" aria-label="${t('Remove topic')}">${icon('x', 13)}</button>
+        <button class="btn icon sm ghost" data-act="del-topic" data-id="${e.id}" data-t="${tp.id}" aria-label="${t('Remove topic {topic}', {topic: tp.title})}">${icon('x', 13)}</button>
       </div>`)}
-      <form class="topic" data-submit="add-topic" data-id="${e.id}">${icon('plus', 15, 'faint')}<input class="input bare" name="title" placeholder="${t('Add a topic to revise…')}" autocomplete="off"></form>
+      <form class="topic" data-submit="add-topic" data-id="${e.id}">${icon('plus', 15, 'faint')}<input class="input bare" name="title" aria-label="${t('New topic')}" placeholder="${t('Add a topic to revise…')}" autocomplete="off" data-keep>
+        <button class="btn sm soft">${t('Add topic')}</button>
+      </form>
+      </div>
     </div>
     ${past ? html`<div class="exam-foot"><span class="small muted grow">${t('How did it go?')}</span><button class="btn sm soft" data-act="exam-result" data-id="${e.id}">${icon('star', 14)}${t('Record the result')}</button></div>`
       : html`<div class="exam-foot">
-        <span class="small muted grow">${linked.length ? t('{a} revision tasks · {b} still open', { a: linked.length, b: openLinked }) : e.topics.length ? nt(e.topics.length, 'topic', 'topics') + ' to practise' : t('Add topics, then let Studyspace spread them out before the exam.')}</span>
+        ${linked.length ? html`<a class="small grow exam-tasks" href="#/tasks/exam/${encodeURIComponent(e.id)}">${icon('tasks', 15)}${t('{a} · {b} open', { a: nt(linked.length,'revision task','revision tasks'), b: openLinked })}${icon('right', 14)}</a>`
+          : html`<span class="small muted grow">${!e.topics.length ? t('Add topics to start practising and build a revision plan.')
+            : collapsed ? nt(e.topics.length, 'topic', 'topics') : t('Tap the bars to rate your confidence.')}</span>`}
         ${e.topics.length ? html`<button class="btn sm primary" data-act="exam-recall" data-id="${e.id}">${icon('play', 13)}${t('Practise topics')}</button>` : ''}
         ${e.topics.length || linked.length ? html`<button class="btn sm" data-act="exam-plan" data-id="${e.id}">${icon('sparkles', 14)}${linked.length ? t('Update plan') : t('Build revision plan')}</button>` : ''}
       </div>`}
@@ -46,12 +62,12 @@ VIEWS.exams = {
     const up = upcomingExams();
     const past = state.exams.filter(e => e.date < today).sort((a, b) => b.date.localeCompare(a.date));
     return html`
-    <div class="page-head">
-      <div><h1 class="h1">${t('Exams')}</h1><div class="sub">${up.length ? t('Next: {title} — {when}.', { title: up[0].title, when: daysAway(diffDays(up[0].date, today)) }) : t('No exams on the horizon.')}</div></div>
-      <button class="btn primary" data-act="new-exam">${icon('plus', 16)}${t('New exam')}</button>
+    <div class="page-head exam-heading">
+      <div><h1 class="h1">${t('Exams')}</h1>${up.length ? html`<div class="sub">${nt(up.length, 'upcoming exam', 'upcoming exams')} · ${t('Next {when}', { when: daysAway(diffDays(up[0].date, today)) })}</div>` : ''}</div>
+      ${up.length ? html`<button class="btn primary" data-act="new-exam">${icon('plus', 16)}${t('New exam')}</button>` : ''}
     </div>
     ${up.length ? html`<div class="col" style="gap:16px">${up.map(examCard)}</div>`
-      : html`<div class="card">${emptyState('exam', t('Nothing scheduled'), t('Add an exam with its topics and you get a countdown, a readiness score and a revision plan.'), html`<button class="btn primary" data-act="new-exam">${icon('plus', 16)}${t('New exam')}</button>`)}</div>`}
+      : html`<div class="card learning-empty">${emptyState('exam', t('Plan your next exam'), t('Choose a date and add topics to practise. Studyspace can schedule your revision before the exam.'), html`<button class="btn primary" data-act="new-exam">${icon('plus', 16)}${t('New exam')}</button>`)}</div>`}
     ${past.length ? html`<button class="group-head" data-act="toggle-past" style="margin-top:26px;width:100%"><span>${t('Past exams')}</span><small>${past.length} ${icon(ui.exams.past ? 'up' : 'down', 13, 'inl')}</small></button>
       ${ui.exams.past ? html`<div class="col" style="gap:16px">${past.map(examCard)}</div>` : ''}` : ''}`;
   },
@@ -334,6 +350,11 @@ ACT['topic-note'] = el => {
 };
 ACT['new-exam'] = () => openExamModal();
 ACT['toggle-past'] = () => setUI(u => { u.exams.past = !u.exams.past; });
+ACT['toggle-topics'] = el => setUI(u => {
+  const collapsed = u.exams.collapsed ||= new Set();
+  const id = el.dataset.id;
+  if (collapsed.has(id)) collapsed.delete(id); else collapsed.add(id);
+});
 ACT['exam-plan'] = el => {
   const exam = byId(state.exams, el.dataset.id); if (!exam) return;
   openRevisionPlan(exam);

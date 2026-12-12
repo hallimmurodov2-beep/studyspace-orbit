@@ -1,10 +1,22 @@
 'use strict';
 /* ───────────── Flashcards: decks, spaced repetition, study mode ───────────── */
 
+const masteryLevels = [
+  ['mature', 'Mature', 'var(--ok)'], ['young', 'Young', 'var(--accent)'],
+  ['learning', 'Learning', 'var(--warn)'], ['fresh', 'New', 'var(--surface-3)'],
+];
 function masteryBar(st) {
   if (!st.total) return html`<div class="bar"></div>`;
-  const seg = (n, c) => (n ? html`<i style="flex:${n};background:${c}"></i>` : '');
-  return html`<div class="bar multi" title="${t('Mature')} ${st.mature} · ${t('Young')} ${st.young} · ${t('Learning')} ${st.learning} · ${t('New')} ${st.fresh}">${seg(st.mature, 'var(--ok)')}${seg(st.young, 'var(--accent)')}${seg(st.learning, 'var(--warn)')}${seg(st.fresh, 'var(--surface-3)')}</div>`;
+  return html`<div class="bar multi">${masteryLevels.map(([key, label, color]) => st[key]
+    ? html`<i style="flex:${st[key]};background:${color}" title="${t(label)} · ${st[key]}"></i>` : '')}</div>`;
+}
+function masteryLegend(st, deckId = '') {
+  const filter = activeCardFilter(deckId);
+  return html`<div class="mastery-legend" ${deckId ? raw('role="group" aria-label="Filter by learning stage"') : ''}>${masteryLevels.map(([key, label, color]) => {
+    const content = html`<i style="background:${color}"></i>${t(label)} <b class="num">${st[key]}</b>`;
+    return deckId ? html`<button data-act="filter-cards" data-deck="${deckId}" data-level="${key}" aria-pressed="${String(filter === key)}" ${!st[key] && key !== filter ? raw('disabled') : ''}>${content}</button>`
+      : html`<span>${content}</span>`;
+  })}</div>`;
 }
 function cardStatus(c) {
   if (c.state === 'new') return html`<span class="chip">${t('New')}</span>`;
@@ -17,64 +29,81 @@ function decksHome() {
   const due = dueCount(), reviewedToday = state.reviewLog[todayStr()] || 0;
   return html`
   <div class="page-head">
-    <div><h1 class="h1">${t('Flashcards')}</h1><div class="sub">${t('Studyspace shows each card right before you would forget it.')}</div></div>
-    <div class="row wrap"><button class="btn" data-act="import-cards">${icon('upload', 16)}${t('Paste a list')}</button><button class="btn primary" data-act="new-deck">${icon('plus', 16)}${t('New deck')}</button></div>
+    <div><h1 class="h1">${t('Flashcards')}</h1>${state.decks.length ? html`<div class="sub">${t('Review due cards or open a deck for quick practice.')}</div>` : ''}</div>
+    ${state.decks.length ? html`<div class="row wrap"><button class="btn" data-act="import-cards">${icon('upload', 16)}${t('Paste a list')}</button><button class="btn primary" data-act="new-deck">${icon('plus', 16)}${t('New deck')}</button></div>` : ''}
   </div>
   ${state.decks.length ? html`
-  <section class="card pad review-hero">
-    <div class="row" style="gap:18px;flex-wrap:wrap">
+  ${state.cards.length ? html`<section class="card pad review-hero">
       ${ring(due ? reviewedToday / (reviewedToday + due) : 1, 84, 8, 'url(#orbitGrad)', html`<div><div class="big-num" style="font-size:24px">${due}</div><div class="tiny faint">${t('to review')}</div></div>`)}
-      <div class="grow" style="min-width:200px"><div class="h2">${due ? t('{n} waiting for you', { n: nt(due, 'card', 'cards') }) : t('All caught up')}</div>
-      <div class="small muted">${due ? t('About {n} min. Reviewed today: {r}.', { n: Math.max(1, Math.round(due * 0.35)), r: reviewedToday }) : t('Reviewed today: {r}. Come back tomorrow — spacing is what makes it stick.', { r: reviewedToday })}</div></div>
+      <div class="grow"><h2 class="h2">${due ? t('Today’s review') : t('All caught up')}</h2>
+      <div class="review-info small muted">${due ? html`<span>${icon('clock', 14)}${t('About {n} min', {n: Math.max(1, Math.round(due * 0.35))})}</span>` : ''}
+        <span>${icon('tasks', 14)}${t('{r} reviewed today', {r: reviewedToday})}</span>
+      </div></div>
       ${due ? html`<button class="btn primary lg" data-act="study" data-deck="">${icon('play', 15)}${t('Study now')}</button>` : ''}
-    </div>
-  </section>
+  </section>` : ''}
+  <h2 class="h2 decks-heading">${t('Your decks')} <span class="num muted">${state.decks.length}</span></h2>
   <div class="deck-grid">${state.decks.map(d => {
     const cs = deckCards(d.id), st = deckStats(cs), n = dueCount(d.id);
     return html`<a class="card pad click deck" href="#/cards/${d.id}" data-key="deck-${d.id}" style="--c:${subjColor(d.subjectId)}">
-      <div class="row" style="gap:12px">${subjGlyph(d.subjectId)}<div class="grow"><div class="h3 trunc">${d.name}</div><div class="tiny faint">${subjName(d.subjectId) || t('General')} · ${nt(st.total, 'card', 'cards')}</div></div>${n ? html`<span class="chip accent">${n} ${t('to review')}</span>` : html`<span class="chip ok">${icon('check', 12)}</span>`}</div>
-      ${masteryBar(st)}
-      <div class="row tiny faint" style="gap:14px"><span>${t('Mature')} <b class="num" style="color:var(--text-2)">${st.mature}</b></span><span>${t('Learning')} <b class="num" style="color:var(--text-2)">${st.young + st.learning}</b></span><span>${t('New')} <b class="num" style="color:var(--text-2)">${st.fresh}</b></span></div>
+      <div class="row"><div class="deck-art">${subjGlyph(d.subjectId)}</div>
+        <div class="grow small muted trunc">${subjName(d.subjectId) || t('General')}</div>
+        ${n ? html`<span class="chip accent">${n} ${t('to review')}</span>` : st.total ? html`<span class="chip ok">${icon('check', 12)}${t('Caught up')}</span>` : ''}
+      </div>
+      <div class="deck-name"><h3 class="h2" title="${d.name}">${d.name}</h3><span class="small muted">${nt(st.total, 'card', 'cards')}</span></div>
+      ${st.total ? html`${masteryBar(st)}${masteryLegend(st)}` : html`<div class="row muted small">${icon('plus', 15)}${t('Open to add cards')}</div>`}
     </a>`; })}</div>`
-  : html`<div class="card">${emptyState('cards', t('No decks yet'), t('Make a deck for vocabulary, formulas or dates. You can paste a whole list — one “term - definition” per line.'), html`<div class="row"><button class="btn primary" data-act="new-deck">${icon('plus', 16)}${t('New deck')}</button><button class="btn" data-act="import-cards">${t('Paste a list')}</button></div>`)}</div>`}`;
+  : html`<div class="card learning-empty">${emptyState('cards', t('Create your first deck'), t('Add cards one by one or paste a list with one “term - definition” per line.'), html`<div class="row wrap"><button class="btn primary" data-act="new-deck">${icon('plus', 16)}${t('New deck')}</button><button class="btn" data-act="import-cards">${t('Paste a list')}</button></div>`)}</div>`}`;
 }
 
-function matchingDeckCards(cards, query) {
+function activeCardFilter(deckId) {
+  return ui.cards.filterDeck === deckId ? ui.cards.level : '';
+}
+function activeCardQuery(deckId) {
+  return !ui.cards.queryDeck || ui.cards.queryDeck === deckId ? ui.cards.q : '';
+}
+function matchingDeckCards(cards, query, level = '') {
   const text = query.trim().toLowerCase();
-  return text ? cards.filter(card => card.front.toLowerCase().includes(text) || card.back.toLowerCase().includes(text)) : cards;
+  return cards.filter(card => {
+    const stage = card.state === 'new' ? 'fresh' : card.state === 'learn' ? 'learning' : card.ivl >= 21 ? 'mature' : 'young';
+    if (level && stage !== level) return false;
+    return !text || card.front.toLowerCase().includes(text) || card.back.toLowerCase().includes(text);
+  });
 }
 
 function deckPage(deck) {
   const all = deckCards(deck.id), st = deckStats(all), n = dueCount(deck.id);
-  const list = matchingDeckCards(all, ui.cards.q);
+  const query = activeCardQuery(deck.id), list = matchingDeckCards(all, query, activeCardFilter(deck.id));
   return html`
-  <div class="page-head">
+  <div class="page-head deck-heading">
     <div><a class="btn sm ghost" href="#/cards" style="margin-left:-10px">${icon('left', 14)}${t('All decks')}</a>
       <h1 class="h1" style="margin-top:4px">${deck.name}</h1><div class="sub row wrap" style="gap:8px">${subjChip(deck.subjectId)}<span>${nt(st.total, 'card', 'cards')}</span>${n ? html`<span>· ${n} ${t('to review')}</span>` : ''}</div></div>
     <div class="row wrap">
       <button class="btn icon" aria-label="Deck options" data-act="deck-menu" data-id="${deck.id}">${icon('more', 16)}</button>
-      <button class="btn" aria-label="Paste a list of cards" data-act="import-cards" data-deck="${deck.id}">${icon('upload', 16)}<span class="hide-m">${t('Paste a list')}</span></button>
+      ${all.length ? html`<button class="btn" aria-label="Paste a list of cards" data-act="import-cards" data-deck="${deck.id}">${icon('upload', 16)}<span class="hide-m">${t('Paste a list')}</span></button>
       <button class="btn" data-act="new-card" data-deck="${deck.id}">${icon('plus', 16)}${t('Add card')}</button>
-      <button class="btn primary" data-act="study" data-deck="${deck.id}" ${n ? '' : raw('disabled')}>${icon('play', 14)}${n ? t('Study {n}', { n }) : t('Nothing due')}</button>
+      <button class="btn primary" data-act="study" data-deck="${deck.id}" ${n ? '' : raw('disabled')}>${icon('play', 14)}${n ? t('Study {n}', { n }) : t('Nothing due')}</button>` : ''}
     </div>
   </div>
-  <section class="card pad" style="margin-bottom:16px">${masteryBar(st)}
-    <div class="statline" style="margin-top:14px"><div><b class="num">${st.mature}</b><span>${t('Mature')}</span></div><div><b class="num">${st.young}</b><span>${t('Young')}</span></div><div><b class="num">${st.learning}</b><span>${t('Learning')}</span></div><div><b class="num">${st.fresh}</b><span>${t('New')}</span></div></div>
+  ${all.length ? html`
+  <section class="card pad deck-mastery">
+    <div class="row"><h2 class="h3 grow">${t('Learning stages')}</h2>
+      <span class="muted small" role="status">${t('{n} of {total} shown', { n: list.length, total: st.total })}</span>
+    </div>
+    ${masteryBar(st)}${masteryLegend(st, deck.id)}
     ${st.total && !n && st.fresh ? html`<div class="row small muted" style="margin-top:12px"><span class="grow">${t('Today’s new-card allowance is used up. Want more?')}</span><button class="btn sm soft" data-act="study-ahead" data-deck="${deck.id}">${t('Study 10 more new cards')}</button></div>` : ''}
   </section>
-  ${all.length ? html`
   <div class="practice-tools">
-    <div class="quick">${icon('search', 16)}<input value="${ui.cards.q}" aria-label="Search cards in this deck" placeholder="${t('Search cards…')}" data-input="cards-q" data-keep></div>
+    <div class="quick">${icon('search', 16)}<input type="search" value="${query}" aria-label="Search cards in this deck" placeholder="${t('Search cards…')}" data-input="cards-q" data-key="search-${deck.id}"></div>
     <button class="btn soft" data-act="deck-practice" data-id="${deck.id}" ${list.length ? '' : raw('disabled')}> ${icon('cards', 16)}${list.length ? 'Practise ' + nt(Math.min(5,list.length), 'card', 'cards') : 'Practise cards'}</button>
   </div>
   <div class="card cardtable">${list.map(c => html`<button class="cardrow" data-key="c-${c.id}" data-act="edit-card" data-id="${c.id}"><span class="trunc">${c.front}</span><span class="trunc muted">${c.back}</span>${cardStatus(c)}</button>`)}
-    ${list.length ? '' : html`<div class="empty" style="padding:26px"><p>${t('No cards match.')}</p></div>`}</div>`
-  : html`<div class="card">${emptyState('cards', t('This deck is empty'), t('Add cards one by one, or paste a list to create many at once.'), html`<div class="row"><button class="btn primary" data-act="new-card" data-deck="${deck.id}">${icon('plus', 16)}${t('Add card')}</button><button class="btn" data-act="import-cards" data-deck="${deck.id}">${t('Paste a list')}</button></div>`)}</div>`}`;
+    ${list.length ? '' : emptyState('search', t('No cards match'), t('Try a different search or learning stage.'), html`<button class="btn" data-act="clear-card-filters">${t('Show all cards')}</button>`)}</div>`
+  : html`<div class="card learning-empty">${emptyState('cards', t('Add your first card'), t('Put a question on the front and its answer on the back.'), html`<div class="row wrap"><button class="btn primary" data-act="new-card" data-deck="${deck.id}">${icon('plus', 16)}${t('Add card')}</button><button class="btn" data-act="import-cards" data-deck="${deck.id}">${t('Paste a list')}</button></div>`)}</div>`}`;
 }
 
 /* A practice round uses a snapshot of the visible cards and keeps its answers in the dialog. */
 function openCardPractice(deck) {
-  const pool = shuffle(matchingDeckCards(deckCards(deck.id), ui.cards.q)).map(({ front, back }) => ({ front, back }));
+  const pool = shuffle(matchingDeckCards(deckCards(deck.id), activeCardQuery(deck.id), activeCardFilter(deck.id))).map(({ front, back }) => ({ front, back }));
   if (!pool.length) { toast(t('No matching cards to practise.')); return; }
   let round = pool.splice(0, 5), index = 0, revealed = false, missed = [];
   openModal({
@@ -146,7 +175,7 @@ function studyOverlay() {
   const total = st.done + st.queue.length;
   if (st.finished || !card) {
     const mins = Math.max(1, Math.round((Date.now() - st.t0) / MIN));
-    return html`<div class="study">
+    return html`<div class="study" role="dialog" aria-modal="true" aria-label="${t('Session complete')}">
       <div class="study-done">
         ${ring(1, 120, 10, 'url(#orbitGrad)', html`<span style="color:var(--accent)">${icon('check', 44)}</span>`)}
         <h2 class="h1">${t('Session complete')}</h2>
@@ -156,22 +185,22 @@ function studyOverlay() {
   }
   const sub = subjectOf((byId(state.decks, card.deckId) || {}).subjectId);
   const grades = [[0, 'Again', 'again'], [1, 'Hard', 'hard'], [2, 'Good', 'good'], [3, 'Easy', 'easy']];
-  return html`<div class="study">
+  return html`<div class="study" role="dialog" aria-modal="true" aria-label="${t('Flashcard review')}">
     <div class="study-top">
       <button class="btn ghost icon" data-act="study-exit" aria-label="${t('Close')}">${icon('x', 18)}</button>
       <div class="bar grow"><i style="width:${total ? Math.round(st.done / total * 100) : 0}%"></i></div>
       <span class="small num muted">${st.done}/${total}</span>
     </div>
     <div class="study-stage">
-      <div class="tiny faint" style="text-align:center">${deck ? deck.name : (byId(state.decks, card.deckId) || {}).name || ''}${card.state === 'new' ? html` · <span style="color:var(--accent)">${t('new card')}</span>` : ''}</div>
+      <div class="study-caption small muted">${icon('cards', 16)}<span class="trunc">${deck ? deck.name : (byId(state.decks, card.deckId) || {}).name || ''}</span>${card.state === 'new' ? html`<span class="chip accent">${t('New')}</span>` : ''}</div>
       <div class="fc ${st.flipped ? 'flipped' : ''}" data-key="fc-${card.id}-${st.n}" data-act="study-flip" style="--c:${sub ? sub.color : 'var(--accent)'}">
         <div class="fc-inner">
-          <div class="fc-face fc-front"><div class="fc-text">${card.front}</div><div class="fc-hint">${t('Tap or press Space to reveal')}</div></div>
-          <div class="fc-face fc-back"><div class="fc-q">${card.front}</div><div class="fc-text">${card.back}</div></div>
+          <div class="fc-face fc-front" tabindex="-1" ${st.flipped ? raw('inert') : ''}><div class="fc-text">${card.front}</div></div>
+          <div class="fc-face fc-back" tabindex="-1" ${st.flipped ? '' : raw('inert')}><div class="fc-q">${card.front}</div><div class="fc-text">${card.back}</div></div>
         </div>
       </div>
       ${st.flipped ? html`<div class="grade-row" data-key="grade-row">${grades.map(([g, l, cls]) => html`<button class="gradebtn ${cls}" data-act="study-grade" data-g="${g}"><b>${t(l)}</b><span class="num">${srsLabel(card, g)}</span><kbd class="hide-m">${g + 1}</kbd></button>`)}</div>`
-        : html`<div class="grade-row" data-key="show-row"><button class="btn primary lg" style="grid-column:1/-1" data-act="study-flip">${t('Show answer')}</button></div>`}
+        : html`<div class="grade-row" data-key="show-row"><button class="btn primary lg" style="grid-column:1/-1" data-act="study-flip">${t('Show answer')} <kbd class="hide-m">Space</kbd></button></div>`}
     </div>
   </div>`;
 }
@@ -181,6 +210,10 @@ VIEWS.cards = {
   render(arg) {
     const deck = arg && byId(state.decks, arg);
     return html`${deck ? deckPage(deck) : decksHome()}${ui.study ? studyOverlay() : ''}`;
+  },
+  after() {
+    if (!ui.study || modalStack.length || document.activeElement?.closest('.study button')) return;
+    $('.study .fc-face:not([inert]), .study-done button')?.focus({ preventScroll: true });
   },
 };
 
@@ -212,6 +245,14 @@ function studyAnswer(grade) {
 }
 function studyKey(e) {
   const st = ui.study; if (!st) return false;
+  if (e.key === 'Tab') {
+    const buttons = $$('.study button'), i = buttons.indexOf(e.target);
+    if (!buttons.length) return false;
+    const next = i === -1 ? (e.shiftKey ? buttons.length - 1 : 0) : (i + (e.shiftKey ? -1 : 1) + buttons.length) % buttons.length;
+    buttons[next].focus();
+    return true;
+  }
+  if ((e.key === ' ' || e.key === 'Enter') && e.target.closest('.study button')) return false;
   if (st.finished) { if (e.key === 'Enter' || e.key === ' ') { ACT['study-exit'](); return true; } return false; }
   if (e.key === ' ' || e.key === 'Enter') { if (!st.flipped) setUI(u => { u.study.flipped = true; }); else studyAnswer(2); return true; }
   if (st.flipped && /^[1-4]$/.test(e.key)) { studyAnswer(+e.key - 1); return true; }
@@ -221,8 +262,20 @@ ACT.study = el => startStudy(el.dataset.deck || '');
 ACT['study-ahead'] = el => startStudy(el.dataset.deck || '', 10);
 ACT['study-flip'] = () => setUI(u => { if (u.study) u.study.flipped = !u.study.flipped; });
 ACT['study-grade'] = el => studyAnswer(+el.dataset.g);
-ACT['study-exit'] = () => setUI(u => { u.study = null; });
-ON.input['cards-q'] = el => setUI(u => { u.cards.q = el.value; });
+ACT['study-exit'] = () => {
+  setUI(u => { u.study = null; });
+  queueMicrotask(() => $('main [data-act="study"]:enabled, main [data-act="deck-practice"]:enabled, main [data-act="new-deck"]')?.focus({ preventScroll: true }));
+};
+ACT['filter-cards'] = el => setUI(u => {
+  const { deck, level } = el.dataset;
+  u.cards.level = activeCardFilter(deck) === level ? '' : level;
+  u.cards.filterDeck = deck;
+});
+ACT['clear-card-filters'] = () => {
+  setUI(u => { u.cards.level = ''; u.cards.q = ''; });
+  queueMicrotask(() => $('[data-input="cards-q"]')?.focus());
+};
+ON.input['cards-q'] = el => setUI(u => { u.cards.q = el.value; u.cards.queryDeck = route.arg; });
 
 /* ── decks & cards CRUD ── */
 function ensureDeck(s, subjectId = '') {

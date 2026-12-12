@@ -4,7 +4,7 @@
 const NAV = [
   ['today', 'Today', 'sun'], ['tasks', 'Tasks', 'tasks'], ['calendar', 'Calendar', 'calendar'], ['diary', 'Diary', 'diary'], ['focus', 'Focus', 'timer'],
   'Learn',
-  ['cards', 'Flashcards', 'cards'], ['exams', 'Exams', 'exam'], ['grades', 'Grades', 'star'], ['subjects', 'Subjects', 'book'], ['edupage', 'EduPage', 'diary'],
+  ['cards', 'Flashcards', 'cards'], ['exams', 'Exams', 'exam'], ['grades', 'Grades', 'star'], ['subjects', 'Subjects', 'book'], ['edupage', 'EduPage', 'school'],
   'Reflect',
   ['insights', 'Insights', 'chart'],
 ];
@@ -17,9 +17,8 @@ const DEFS = raw('<svg width="0" height="0" style="position:absolute" aria-hidde
 function navCount(view) {
   if (view === 'tasks') {
     const today = todayStr();
-    const over = openTasks().filter(x => x.due && x.due < today).length;
-    const due = openTasks().filter(x => x.due === today || x.planned === today).length;
-    return over ? html`<span class="count hot">${over + due}</span>` : due ? html`<span class="count">${due}</span>` : '';
+    const tasks = plateTasks(today, plateBlocks(agendaOn(today), nowMin()));
+    return tasks.length ? html`<span class="count ${tasks.some(isOverdue) ? 'hot' : ''}" title="Today’s tasks">${tasks.length}</span>` : '';
   }
   if (view === 'cards') { const n = dueCount(); return n ? html`<span class="count">${n}</span>` : ''; }
   if (view === 'exams') { const e = upcomingExams()[0]; if (e) { const d = diffDays(e.date, todayStr()); if (d <= 7) return html`<span class="count">${d}${t('d')}</span>`; } }
@@ -80,42 +79,46 @@ function shellHTML(v) {
   const initial = (p.name || 'S').trim().charAt(0).toUpperCase();
   return html`
   ${DEFS}
+  <button class="skip-link" data-act="skip-nav">Skip to content</button>
   <div class="shell ${sidebarHidden ? 'sidebar-hidden' : ''}" id="shell">
     <aside class="side" id="side" ${sidebarHidden ? raw('inert') : ''}>
       <div class="side-brand"><a class="logo" href="#/today">${LOGO}<div class="logo-name">Studyspace<small>Orbit</small></div></a>${sidebarHidden ? '' : toggle}</div>
-      <nav class="nav">
+      <nav class="nav" aria-label="Workspace">
         ${NAV.map(n => typeof n === 'string' ? html`<div class="nav-label">${t(n)}</div>` : html`
-          <a class="nav-item ${route.view === n[0] ? 'active' : ''}" href="#/${n[0]}" title="${t(n[1])}">${icon(n[2], 19)}<span>${t(n[1])}</span>${navCount(n[0])}</a>`)}
+          <a class="nav-item ${route.view === n[0] ? 'active' : ''}" href="#/${n[0]}" ${route.view === n[0] ? raw('aria-current="page"') : ''} aria-label="${t(n[1])}" title="${t(n[1])}">${icon(n[2], 19)}<span>${t(n[1])}</span>${navCount(n[0])}</a>`)}
       </nav>
       <div class="side-foot">
         ${Timer.active() ? html`<button class="side-timer" data-act="go" data-to="focus" id="side-timer">
           <i class="pulse ${tm.status === 'paused' ? 'paused' : ''}"></i>
           <div class="grow"><b data-clock>${Timer.clock()}</b><span>${tm.mode === 'focus' ? ((byId(state.tasks, tm.taskId) || {}).title || t('Focusing')) : t('On a break')}</span></div>
         </button>` : ''}
-        <a class="nav-item ${route.view === 'settings' ? 'active' : ''}" href="#/settings" title="${t('Settings')}">${icon('settings', 19)}<span>${t('Settings')}</span></a>
-        <button class="me" data-act="go" data-to="settings">
+        <button type="button" class="nav-item shortcut-link" data-act="shortcuts" title="Keyboard shortcuts" aria-label="Keyboard shortcuts">${icon('keyboard', 19)}<span>Shortcuts</span><kbd>?</kbd></button>
+        <a class="nav-item ${route.view === 'settings' ? 'active' : ''}" href="#/settings" ${route.view === 'settings' ? raw('aria-current="page"') : ''} title="${t('Settings')}">${icon('settings', 19)}<span>${t('Settings')}</span></a>
+        <button class="me" aria-label="Profile settings" data-act="go" data-to="settings">
           <span class="avatar">${initial}</span>
           <span class="me-text"><div class="me-name trunc">${p.name || t('Student')}</div><div class="me-sub trunc">${[p.school, p.grade ? t('Grade {g}', { g: p.grade }) : ''].filter(Boolean).join(' · ') || t('Your space')}</div></span>
         </button>
       </div>
     </aside>
     <div class="main">
-      <header class="topbar" id="topbar">
+      <header class="topbar ${scrollY > 6 ? 'scrolled' : ''}" id="topbar">
         ${sidebarHidden ? toggle : ''}
+        <a class="topbar-date hide-m" href="#/today" title="Go to Today">${icon('calendar', 17)}${fmtDate(todayStr(), 'long')}</a>
+        <a href="#/today" class="only-m topbar-home" aria-label="Orbit home">${icon('orbit', 24)}Orbit</a>
         <div class="topbar-title">${t(v.title)}</div>
         <div class="grow"></div>
         ${Timer.active() ? html`<button class="btn sm soft ${sidebarHidden ? '' : 'only-m'}" data-act="go" data-to="focus">${icon('timer', 14)}<span data-clock class="num">${Timer.clock()}</span></button>` : ''}
         <button class="searchbtn" data-act="palette" aria-label="Search workspace">${icon('search', 16)}<span>${t('Search or jump to…')}</span><kbd>${/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘K' : 'Ctrl K'}</kbd></button>
-        <button class="btn icon ghost" data-act="toggle-theme" title="${t('Toggle theme')}">${icon(document.documentElement.dataset.theme === 'dark' ? 'sun' : 'moon', 17)}</button>
-        <button class="btn primary" data-act="new-menu">${icon('plus', 16)}<span class="hide-m">${t('New|button')}</span></button>
+        <button class="btn icon ghost" data-act="toggle-theme" aria-label="${document.documentElement.dataset.theme === 'dark' ? 'Use light theme' : 'Use dark theme'}" title="${t('Toggle theme')}">${icon(document.documentElement.dataset.theme === 'dark' ? 'sun' : 'moon', 17)}</button>
+        <button class="btn primary" data-act="new-menu" aria-label="New" aria-haspopup="menu">${icon('plus', 16)}<span class="hide-m">${t('New|button')}</span></button>
       </header>
-      <main class="view" data-key="view-${route.view}">${workspaceNotice()}${v.render(route.arg)}</main>
+      <main class="view" tabindex="-1" aria-label="${t(v.title)}" data-key="view-${route.view}">${workspaceNotice()}${v.render(route.arg)}</main>
     </div>
     ${ui.taskOpen && byId(state.tasks, ui.taskOpen) ? taskDrawer(byId(state.tasks, ui.taskOpen)) : ''}
     ${ui.classSheet && !ui.taskOpen ? classSheet() : ''}
-    <nav class="tabbar">
-      ${MOBILE_TABS.map(name => { const n = NAV_VIEWS.find(x => x[0] === name); return html`<a class="tab ${route.view === name ? 'active' : ''}" href="#/${name}">${icon(n[2], 22)}<span>${t(n[1])}</span></a>`; })}
-      <button class="tab ${MOBILE_TABS.includes(route.view) ? '' : 'active'}" data-act="more-menu">${icon('menu', 22)}<span>${t('More')}</span></button>
+    <nav class="tabbar" aria-label="Workspace">
+      ${MOBILE_TABS.map(name => { const n = NAV_VIEWS.find(x => x[0] === name); return html`<a class="tab ${route.view === name ? 'active' : ''}" href="#/${name}" ${route.view === name ? raw('aria-current="page"') : ''}>${icon(n[2], 22)}<span>${t(n[1])}</span></a>`; })}
+      <button class="tab ${MOBILE_TABS.includes(route.view) ? '' : 'active'}" data-act="more-menu" aria-haspopup="menu">${icon('menu', 22)}<span>${t('More')}</span></button>
     </nav>
   </div>`;
 }
@@ -130,7 +133,18 @@ function render() {
   if (ui.dragging) return;
   if (!state.profile.onboarded) { renderOnboarding(); return; }
   const v = VIEWS[route.view] || VIEWS.today;
+  const oldDetail = $('.drawer, .classsheet');
+  const previousFocus = document.activeElement;
   morph($('#app'), shellHTML(v));
+  const detail = $('.drawer, .classsheet');
+  if (detail && !modalStack.length && detail !== oldDetail) {
+    if (!oldDetail) detailTrigger = previousFocus;
+    detail.querySelector('button[aria-label="Close"]')?.focus({ preventScroll: true });
+  } else if (!detail && oldDetail) {
+    if (!modalStack.length && !detailOrigin && detailTrigger?.isConnected)
+      detailTrigger.focus({ preventScroll: true });
+    detailTrigger = null;
+  }
   Timer.paint();
   const dt = $('.drawer-title');                              // browsers without field-sizing: grow the title to fit
   if (dt && !(window.CSS && CSS.supports('field-sizing', 'content'))) { dt.style.height = 'auto'; dt.style.height = dt.scrollHeight + 'px'; }
@@ -154,11 +168,11 @@ _renderHook = requestRender;
 // Reading positions are local to a tab. Each week and task filter has its own return point.
 const readingPlaces = new Map();
 const readingKey = STORE_KEY + '.reading';
-let detailOrigin = null;
+let detailOrigin = null, detailTrigger = null;
 let restoreView = false;
 function readingContext() {
   if (route.view === 'diary') return 'diary/' + diaryWeek() + (ui.diary.mode === 'homework' ? '/homework/' + (ui.diary.day || 'week') : '');
-  if (route.view === 'calendar') return 'calendar/' + (ui.cal.anchor || todayStr());
+  if (route.view === 'calendar') return 'calendar/' + (ui.cal.anchor || todayStr()) + (ui.cal.single ? '/day' : '');
   if (route.view === 'tasks') return 'tasks/' + ui.tasks.filter + '/' + ui.tasks.layout + '/' + ui.tasks.group;
   return '';
 }
@@ -210,7 +224,7 @@ window.addEventListener('pagehide', () => {
   rememberPlace(detailOrigin || capturePlace());
   try {
     sessionStorage.setItem(readingKey, JSON.stringify({ day: todayStr(), places: [...readingPlaces],
-      diary: ui.diary.anchor, diaryMode: ui.diary.mode, diaryDay: ui.diary.day, calendar: ui.cal.anchor, filter: ui.tasks.filter, layout: ui.tasks.layout, group: ui.tasks.group }));
+      diary: ui.diary.anchor, diaryMode: ui.diary.mode, diaryDay: ui.diary.day, calendar: ui.cal.anchor, single: ui.cal.single, filter: ui.tasks.filter, layout: ui.tasks.layout, group: ui.tasks.group }));
   } catch { /* A private tab can still remember positions while open. */ }
 });
 function loadReadingPlaces() {
@@ -222,6 +236,7 @@ function loadReadingPlaces() {
     ui.diary.mode = saved.diaryMode === 'homework' ? 'homework' : 'timetable';
     ui.diary.day = isYmd(saved.diaryDay) ? saved.diaryDay : '';
     ui.cal.anchor = saved.calendar;
+    ui.cal.single = saved.single === true;
     Object.assign(ui.tasks, { filter: saved.filter, layout: saved.layout, group: saved.group });
   } catch { /* Start with the default view. */ }
 }
@@ -238,7 +253,12 @@ function parseRoute() {
   }
   route = next;
   closeMenu();
-  if (changed) { ui.taskOpen = ''; ui.classSheet = null; window.scrollTo(0, 0); }
+  if (changed) {
+    ui.taskOpen = ''; ui.classSheet = null;
+    if (next.view !== 'focus') ui.zen = false;
+    if (next.view !== 'cards') ui.study = null;
+    window.scrollTo(0, 0);
+  }
   requestRender();
 }
 window.addEventListener('hashchange', parseRoute);
@@ -271,6 +291,7 @@ ACT['toggle-sidebar'] = () => {
   requestRender();
   queueMicrotask(() => $('.sidebar-toggle')?.focus({ preventScroll: true }));
 };
+ACT['skip-nav'] = () => { $('main').focus({ preventScroll: true }); window.scrollTo(0, 0); };
 ACT.go = el => go(el.dataset.to);
 ACT['toggle-theme'] = () => {
   const cur = document.documentElement.dataset.theme;
@@ -278,6 +299,7 @@ ACT['toggle-theme'] = () => {
   applySettings(); requestRender();
 };
 ACT.palette = () => openPalette();
+ACT.shortcuts = () => openShortcuts();
 ACT['new-menu'] = el => openMenu(el, newItems());
 ACT['more-menu'] = el => openMenu(el, [
   ...NAV_VIEWS.filter(n => !MOBILE_TABS.includes(n[0])).map(n => ({ icon: n[2], label: t(n[1]), fn: () => go(n[0]) })),
@@ -491,11 +513,15 @@ function openShortcuts() {
 document.addEventListener('keydown', e => {
   const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.isContentEditable;
   const mod = e.metaKey || e.ctrlKey;
+  if (e.key === 'Tab' && !modalStack.length && !_menuEl) {
+    const sheet = $('.classsheet') || (innerWidth <= 760 && $('.drawer'));
+    if (sheet) containTab(e, sheet);
+  }
   if (mod && e.key.toLowerCase() === 'k') { e.preventDefault(); if ($('.palette')) closeModal(); else openPalette(); return; }
   if (e.key === 'Escape') {
-    if (_menuEl) { closeMenu(); return; }
+    if (_menuEl) { closeMenu(true); return; }
     if (modalStack.length) { closeModal(); return; }
-    if (ui.zen) { setUI(u => { u.zen = false; }); return; }
+    if (ui.zen) { ACT.zen(); return; }
     if (ui.study) { ACT['study-exit'](); return; }
     if (ui.taskOpen) { setUI(u => { u.taskOpen = ''; }); return; }
     if (ui.classSheet) { setUI(u => { u.classSheet = null; }); return; }
@@ -503,12 +529,12 @@ document.addEventListener('keydown', e => {
   }
   if (!state.profile.onboarded) return;
   if (mod && e.key.toLowerCase() === 'z' && !typing && !e.shiftKey) { e.preventDefault(); if (undo()) toast(t('Undone')); return; }
-  if (typing || mod || e.altKey || modalStack.length) return;
+  if (typing || mod || e.altKey || modalStack.length || _menuEl) return;
   if (ui.study) { if (studyKey(e)) e.preventDefault(); return; }
   if (e.key === '/') { e.preventDefault(); openPalette(); return; }
   if (e.key === 'n' || e.key === 'N') { e.preventDefault(); openQuickAdd(); return; }
   if (e.key === '?') { openShortcuts(); return; }
-  if (e.key === ' ' && route.view === 'focus') { e.preventDefault(); Timer.toggle(); return; }
+  if (e.key === ' ' && route.view === 'focus' && !e.target.closest?.('button, a, [role=button]')) { e.preventDefault(); Timer.toggle(); return; }
   if (/^[1-9]$/.test(e.key) && NAV_VIEWS[+e.key - 1]) { go(NAV_VIEWS[+e.key - 1][0]); return; }
   if (e.key === '0') go('insights');
 });

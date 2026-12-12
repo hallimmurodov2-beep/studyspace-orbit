@@ -3,55 +3,64 @@
 
 const SETTINGS_TABS = [['profile', 'Profile', 'user'], ['look', 'Appearance', 'brush'], ['study', 'Study', 'timer'], ['timetable', 'Timetable', 'calendar'], ['data', 'Your data', 'download']];
 
-function setRow(label, hint, control) {
-  return html`<div class="set-row"><div class="grow"><div class="h3">${label}</div>${hint ? html`<div class="small muted">${hint}</div>` : ''}</div><div class="set-ctl">${control}</div></div>`;
+function setRow(label, hint, control, key) {
+  const title = key ? html`<label class="h3" for="setting-${key}">${label}</label>` : html`<div class="h3">${label}</div>`;
+  return html`<div class="set-row"><div class="grow">${title}${hint ? html`<div class="small muted">${hint}</div>` : ''}</div><div class="set-ctl">${control}</div></div>`;
 }
-const numInput = (key, min, max, step = 1, suffix = '') => html`<div class="row" style="gap:8px"><input type="number" class="input num" style="width:86px" min="${min}" max="${max}" step="${step}" value="${state.settings[key]}" data-change="set-num" data-k="${key}">${suffix ? html`<span class="small muted">${suffix}</span>` : ''}</div>`;
-const toggle = key => html`<span class="switch"><input type="checkbox" ${state.settings[key] ? raw('checked') : ''} data-change="set-bool" data-k="${key}"><i></i></span>`;
-const segSet = (key, opts) => html`<div class="seg">${opts.map(([v, l]) => html`<button class="${String(state.settings[key]) === String(v) ? 'on' : ''}" data-act="set-val" data-k="${key}" data-v="${v}">${l}</button>`)}</div>`;
+const numInput = (key, min, max, step = 1, suffix = '') => html`<div class="row" style="gap:8px"><input type="number" id="setting-${key}" class="input num" style="width:86px" min="${min}" max="${max}" step="${step}" value="${state.settings[key]}" data-change="set-num" data-k="${key}">${suffix ? html`<span class="small muted">${suffix}</span>` : ''}</div>`;
+const toggle = key => html`<span class="switch"><input type="checkbox" id="setting-${key}" ${state.settings[key] ? raw('checked') : ''} data-change="set-bool" data-k="${key}"><i></i></span>`;
+const segSet = (key, opts) => html`<div class="seg">${opts.map(([v, l]) => html`<button aria-pressed="${String(String(state.settings[key]) === String(v))}" class="${String(state.settings[key]) === String(v) ? 'on' : ''}" data-act="set-val" data-k="${key}" data-v="${v}">${l}</button>`)}</div>`;
 
 function settingsProfile() {
   const p = state.profile;
-  return html`<section class="card pad set">
-    <div class="row" style="gap:16px;margin-bottom:8px"><span class="avatar" style="width:56px;height:56px;font-size:22px">${(p.name || 'S').charAt(0).toUpperCase()}</span><div><div class="h2">${p.name || t('Student')}</div><div class="small muted">${t('Member of your own study space since {d}', { d: fmtDate(ymd(new Date(state.createdAt)), 'full') })}</div></div></div>
-    ${setRow(t('Name|person'), '', html`<input class="input" style="width:240px" value="${p.name}" data-change="profile" data-k="name" placeholder="${t('Your name')}">`)}
-    ${setRow(t('School'), '', html`<input class="input" style="width:240px" value="${p.school}" data-change="profile" data-k="school" aria-label="${t('School')}">`)}
-    ${setRow(t('Grade / year'), '', html`<input class="input" style="width:120px" value="${p.grade}" data-change="profile" data-k="grade" aria-label="${t('Grade / year')}">`)}
+  return html`<section class="card pad set profile-card">
+    <div class="row profile-heading"><span class="avatar">${(p.name || 'S').charAt(0).toUpperCase()}</span>
+      <div class="grow"><div class="h2">${p.name || t('Student')}</div><div class="small muted">${t('Studying here since {d}', { d: fmtDate(ymd(new Date(state.createdAt)), 'full') })}</div></div>
+    </div>
+    <div class="profile-fields">${[['name', 'Name', 'Your name'], ['school', 'School', 'School name'], ['grade', 'Grade / year', 'Grade or year']].map(([k, label, placeholder]) => html`
+      <label class="field">${t(label)}<input class="input" value="${p[k]}" data-change="profile" data-k="${k}" placeholder="${t(placeholder)}"></label>`)}
+    </div>
   </section>`;
 }
 function settingsLook() {
   return html`<section class="card pad set">
-    ${setRow(t('Theme'), t('Auto follows your device.'), segSet('theme', [['auto', t('Auto')], ['light', t('Light')], ['dark', t('Dark')]]))}
-    ${setRow(t('Accent colour'), '', html`<div class="swatches">${Object.entries(ACCENTS).map(([k, c]) => html`<button class="swatch ${state.settings.accent === k ? 'on' : ''}" style="--c:${c}" data-act="set-val" data-k="accent" data-v="${k}" aria-label="${k}"></button>`)}</div>`)}
-    ${setRow(t('Sounds'), t('A soft chime when a session ends or a task is done.'), toggle('sound'))}
+    <h2 class="h2">${t('Theme')}</h2><div class="small muted">${t('Auto follows your device.')}</div>
+    <div class="theme-options" role="group" aria-label="Theme">${['auto', 'light', 'dark'].map(k => html`
+      <button data-act="set-val" data-k="theme" data-v="${k}" aria-pressed="${String(state.settings.theme === k)}">
+        <span class="theme-preview" aria-hidden="true"><i></i><i></i><i></i></span>
+        <span class="theme-caption">${t(cap(k))}${icon('check', 14)}</span>
+      </button>`)}
+    </div>
+    ${setRow(t('Accent colour'), cap(state.settings.accent), html`<div class="swatches" role="group" aria-label="Accent colour">${Object.entries(ACCENTS).map(([k, c]) => html`<button class="swatch ${state.settings.accent === k ? 'on' : ''}" style="--c:${c}" data-act="set-val" data-k="accent" data-v="${k}" aria-pressed="${String(state.settings.accent === k)}" aria-label="${k}" title="${cap(k)}">${icon('check', 16)}</button>`)}</div>`)}
+    ${setRow(t('Sounds'), t('A soft chime when a session ends or a task is done.'), toggle('sound'), 'sound')}
   </section>`;
 }
 function settingsStudy() {
   const s = state.settings;
   return html`<section class="card pad set">
     <div class="eyebrow">${t('Focus timer')}</div>
-    ${setRow(t('Focus length'), '', numInput('focusMin', 5, 180, 5, t('min')))}
-    ${setRow(t('Short break'), '', numInput('shortMin', 1, 30, 1, t('min')))}
-    ${setRow(t('Long break'), t('After every {n} focus sessions.', { n: s.longEvery }), html`<div class="row" style="gap:8px">${numInput('longMin', 5, 60, 5, t('min'))}</div>`)}
-    ${setRow(t('Sessions before a long break'), '', numInput('longEvery', 2, 8))}
-    ${setRow(t('Start breaks automatically'), '', toggle('autoBreak'))}
-    ${setRow(t('Notify me when the timer ends'), t('Shows a system notification if the app is in the background.'), toggle('notify'))}
+    ${setRow(t('Focus length'), '', numInput('focusMin', 5, 180, 5, t('min')), 'focusMin')}
+    ${setRow(t('Short break'), '', numInput('shortMin', 1, 30, 1, t('min')), 'shortMin')}
+    ${setRow(t('Long break'), t('After every {n} focus sessions.', { n: s.longEvery }), html`<div class="row" style="gap:8px">${numInput('longMin', 5, 60, 5, t('min'))}</div>`, 'longMin')}
+    ${setRow(t('Sessions before a long break'), '', numInput('longEvery', 2, 8), 'longEvery')}
+    ${setRow(t('Start breaks automatically'), '', toggle('autoBreak'), 'autoBreak')}
+    ${setRow(t('Notify me when the timer ends'), t('Shows a system notification if the app is in the background.'), toggle('notify'), 'notify')}
   </section>
   <section class="card pad set">
     <div class="eyebrow">${t('Planning')}</div>
     ${setRow(t('Evening homework reminder'), t('At this time, a notification lists the homework still open for the next school day. Works while Studyspace is open, even in a background tab.'),
-      html`<select class="select" style="width:120px" data-change="set-remind">${options([['', t('Off')], ...['17:00', '18:00', '19:00', '20:00', '21:00', '22:00'].map(x => [x, x])], state.settings.remindAt)}</select>`)}
-    ${setRow(t('Daily focus goal'), t('Tracks your daily focus progress.'), numInput('dailyGoal', 15, 600, 15, t('min')))}
+      html`<select class="select" style="width:120px" data-change="set-remind" aria-label="Evening homework reminder">${options([['', t('Off')], ...['17:00', '18:00', '19:00', '20:00', '21:00', '22:00'].map(x => [x, x])], state.settings.remindAt)}</select>`)}
+    ${setRow(t('Daily focus goal'), t('Tracks your daily focus progress.'), numInput('dailyGoal', 15, 600, 15, t('min')), 'dailyGoal')}
     ${setRow(t('Default study hours'), s.windowEnd > s.windowStart ? t('Used on days without custom hours.') : t('Choose an end time after the start to use Auto-plan.'), html`<div class="row" style="gap:6px"><input type="time" class="input" aria-label="${t('Study window start')}" style="width:112px" value="${s.windowStart}" data-change="set-time" data-k="windowStart"><span class="faint">–</span><input type="time" class="input" aria-label="${t('Study window end')}" style="width:112px" value="${s.windowEnd}" data-change="set-time" data-k="windowEnd"></div>`)}
     ${setRow(t('Weekly availability'), t('Choose when you can study on each weekday.'), html`<div class="row wrap">${Array.from({length: 7}, (_, i) => {
       const date = addDays(weekStart(todayStr()), i);
       return html`<button class="btn sm" data-act="weekday-hours" data-date="${date}" aria-label="${wdName(dow(date), 'long')} study hours">${wdName(dow(date), 'short')}</button>`;
     })}</div>`)}
-    ${setRow(t('Calendar hours'), t('The part of the day shown in the week view.'), html`<div class="row" style="gap:6px"><select class="select" style="width:96px" data-change="set-num" data-k="dayStart">${options(Array.from({ length: 13 }, (_, i) => [i, pad(i) + ':00']), s.dayStart)}</select><span class="faint">–</span><select class="select" style="width:96px" data-change="set-num" data-k="dayEnd">${options(Array.from({ length: 9 }, (_, i) => [16 + i, pad(16 + i) + ':00']), s.dayEnd)}</select></div>`)}
+    ${setRow(t('Calendar hours'), t('The part of the day shown in the week view.'), html`<div class="row" style="gap:6px"><select class="select" style="width:96px" data-change="set-num" data-k="dayStart" aria-label="Calendar start time">${options(Array.from({ length: 13 }, (_, i) => [i, pad(i) + ':00']), s.dayStart)}</select><span class="faint">–</span><select class="select" style="width:96px" data-change="set-num" data-k="dayEnd" aria-label="Calendar end time">${options(Array.from({ length: 9 }, (_, i) => [16 + i, pad(16 + i) + ':00']), s.dayEnd)}</select></div>`)}
   </section>
   <section class="card pad set">
     <div class="eyebrow">${t('Learning')}</div>
-    ${setRow(t('New flashcards per day'), t('Reviews are never limited — only brand-new cards.'), numInput('newPerDay', 0, 200, 5))}
+    ${setRow(t('New flashcards per day'), t('Reviews are never limited — only brand-new cards.'), numInput('newPerDay', 0, 200, 5), 'newPerDay')}
     ${setRow(t('Grading scale'), t('Existing grades keep their own “out of” value.'), segSet('gradeScale', [[10, '1 – 10'], [5, '1 – 5'], [100, '0 – 100']]))}
   </section>
   ${termsEditor()}
@@ -200,8 +209,8 @@ VIEWS.settings = {
     const tab = ui.settings.tab;
     return html`
     <div class="page-head"><div><h1 class="h1">${t('Settings')}</h1></div></div>
-    <div class="chips-scroll" style="margin-bottom:18px">${SETTINGS_TABS.map(([k, l, ic]) => html`<a class="chip tabchip ${tab === k ? 'on' : ''}" href="#/settings/${k}">${icon(ic, 14)}${t(l)}</a>`)}</div>
-    <div class="col set-wrap ${tab === 'timetable' ? 'wide' : ''}" style="gap:16px">${tab === 'look' ? settingsLook() : tab === 'study' ? settingsStudy() : tab === 'timetable' ? settingsTimetable() : tab === 'data' ? settingsData() : settingsProfile()}</div>`;
+    <nav class="settings-nav" aria-label="Settings">${SETTINGS_TABS.map(([k, l, ic]) => html`<a aria-current="${tab === k ? 'page' : 'false'}" href="#/settings/${k}">${icon(ic, 16)}${t(l)}</a>`)}</nav>
+    <div data-key="settings-${tab}" class="col set-wrap ${tab === 'timetable' ? 'wide' : ''}" style="gap:16px">${tab === 'look' ? settingsLook() : tab === 'study' ? settingsStudy() : tab === 'timetable' ? settingsTimetable() : tab === 'data' ? settingsData() : settingsProfile()}</div>`;
   },
 };
 

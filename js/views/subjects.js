@@ -14,19 +14,32 @@ function subjectStats(id) {
   };
 }
 
+function subjectNextClass(id) {
+  const today = todayStr(), now = nowMin();
+  const lesson = lessonsOn(today).find(l => l.subjectId === id && toMin(l.end) > now);
+  if (lesson) return toMin(lesson.start) <= now ? t('In class until {end}', { end: lesson.end }) : t('Today at {start}', { start: lesson.start });
+  const date = nextLessonDate(id);
+  if (!date) return '';
+  return relDay(date) + ' · ' + lessonsOn(date).find(l => l.subjectId === id).start;
+}
+
 function subjectsHome() {
   return html`
-  <div class="page-head">
-    <div><h1 class="h1">${t('Subjects')}</h1><div class="sub">${t('Everything for each class in one place.')}</div></div>
+  <div class="page-head subjects-heading">
+    <div><h1 class="h1">${t('Subjects')}</h1><div class="sub">${state.subjects.length ? nt(state.subjects.length, 'subject', 'subjects') + ' · ' + nt(state.lessons.length, 'class a week', 'classes a week') : t('Everything for each class in one place.')}</div></div>
     <button class="btn primary" data-act="new-subject">${icon('plus', 16)}${t('Add subject')}</button>
   </div>
   ${state.subjects.length ? html`<div class="subject-grid">${state.subjects.map(s => {
     const st = subjectStats(s.id);
     return html`<a class="card pad click subject" href="#/subjects/${s.id}" data-key="sub-${s.id}" style="--c:${s.color}">
-      <div class="row" style="gap:12px">${subjGlyph(s.id, 'lg')}<div class="grow"><div class="h2 trunc">${s.name}</div><div class="tiny faint trunc">${[s.teacher, s.room && t('Room {r}', { r: s.room })].filter(Boolean).join(' · ') || nt(st.lessons, 'class a week', 'classes a week')}</div></div>
-      ${st.avg != null ? html`<span class="gavg num ${LEVEL_CLS[gradeLevel(st.avg, state.settings.gradeScale)]}">${fmtGrade(st.avg)}</span>` : ''}</div>
-      <div class="statline"><div><b class="num">${st.open}</b><span>${t('open tasks')}</span></div><div><b class="num">${fmtDur(st.week)}</b><span>${t('this week')}</span></div><div><b class="num">${st.cards}</b><span>${t('cards')}</span></div></div>
-      ${st.exam ? html`<div class="chip warn" style="align-self:flex-start">${icon('exam', 12)}${st.exam.title} · ${daysAway(diffDays(st.exam.date, todayStr()))}</div>` : ''}
+      <div class="row subject-heading">${subjGlyph(s.id, 'lg')}<div class="grow"><div class="h2 trunc" title="${s.name}">${s.name}</div><div class="small muted trunc">${[s.teacher, s.room && t('Room {r}', { r: s.room })].filter(Boolean).join(' · ') || nt(st.lessons, 'class a week', 'classes a week')}</div></div>
+      ${st.avg != null ? html`<div class="subject-average"><b class="num">${fmtGrade(st.avg)}</b><span class="tiny muted">${t('Average')}</span></div>` : ''}</div>
+      <div class="statline"><div><b class="num">${st.open}</b><span>${tn(st.open, 'Open task', 'Open tasks')}</span></div><div><b class="num">${fmtDur(st.week)}</b><span>${t('This week')}</span></div><div><b class="num">${st.cards}</b><span>${tn(st.cards, 'Card', 'Cards')}</span></div></div>
+      <div class="subject-next small">
+        ${st.exam ? html`${icon('exam', 16)}<span class="trunc" title="${st.exam.title}">${st.exam.title}</span><b>${daysAway(diffDays(st.exam.date, todayStr()))}</b>` :
+           html`${icon('calendar', 15)}<span class="trunc">${subjectNextClass(s.id) || t('No class scheduled')}</span>`}
+        ${icon('arrow', 16, 'subject-arrow')}
+      </div>
     </a>`; })}</div>`
     : html`<div class="card">${emptyState('book', t('No subjects yet'), t('Subjects give your tasks, grades and study time their colour.'), html`<button class="btn primary" data-act="new-subject">${icon('plus', 16)}${t('Add subject')}</button>`)}</div>`}`;
 }
@@ -43,21 +56,21 @@ function subjectPage(s) {
   const decks = state.decks.filter(d => d.subjectId === s.id);
   const lessons = state.lessons.filter(l => l.subjectId === s.id).sort((a, b) => a.day - b.day || a.start.localeCompare(b.start));
   const tr = currentTerm(), gst = tr ? goalStatus(s.id, tr) : null, inTerm = tr && termOf(today) === tr && officialMark(s.id, tr.id) == null;
-  const nextCls = nextLessonDate(s.id, addDays(today, -1));
+  const nextCls = subjectNextClass(s.id);
   return html`
-  <div class="page-head" style="--c:${s.color}">
+  <div class="page-head subject-page-heading" style="--c:${s.color}">
     <div><a class="btn sm ghost" href="#/subjects" style="margin-left:-10px">${icon('left', 14)}${t('All subjects')}</a>
-      <div class="row" style="gap:14px;margin-top:6px">${subjGlyph(s.id, 'lg')}<div><h1 class="h1">${s.name}</h1><div class="sub">${[s.teacher, s.room && t('Room {r}', { r: s.room })].filter(Boolean).join(' · ') || t('Add a teacher or room in Edit')}</div></div></div></div>
-    <div class="row wrap"><button class="btn icon" data-act="subject-menu" data-id="${s.id}">${icon('more', 16)}</button><button class="btn" data-act="edit-subject" data-id="${s.id}">${icon('edit', 15)}${t('Edit')}</button><button class="btn primary" data-act="focus-subject" data-id="${s.id}">${icon('play', 14)}${t('Study this')}</button></div>
+      <div class="row" style="gap:14px;margin-top:6px">${subjGlyph(s.id, 'lg')}<div><h1 class="h1">${s.name}</h1><div class="sub">${[s.teacher, s.room && t('Room {r}', { r: s.room })].filter(Boolean).join(' · ') || nt(lessons.length, 'class a week', 'classes a week')}</div></div></div></div>
+    <div class="row wrap"><button class="btn icon" aria-label="Subject options" data-act="subject-menu" data-id="${s.id}">${icon('more', 16)}</button><button class="btn" data-act="edit-subject" data-id="${s.id}">${icon('edit', 15)}${t('Edit')}</button><button class="btn primary" data-act="focus-subject" data-id="${s.id}">${icon('play', 14)}${t('Study this')}</button></div>
   </div>
-  <div class="stat-row">
+  <div class="stat-row progress-stats">
     <div class="card pad stat"><div class="eyebrow">${tr ? t(tr.name) : t('Average')}</div><div class="row" style="gap:10px;margin-top:10px;align-items:baseline"><div class="big-num">${fmtGrade(st.avg)}</div>${tr ? trendChip(termTrend(s.id, tr), prevTerm(tr) ? t(prevTerm(tr).name) : '') : ''}</div><div class="small muted">${gst ? (gst.met ? t('goal {g} · on track', { g: gst.goal }) : gst.final ? t('goal was {g}', { g: gst.goal }) : gst.need === Infinity ? t('goal {g} · one grade is not enough', { g: gst.goal }) : gst.need != null ? t('goal {g} · needs {n} next', { g: gst.goal, n: gst.need }) : t('goal {g}', { g: gst.goal })) : nt(grades.length, 'grade', 'grades')}</div></div>
     <div class="card pad stat"><div class="eyebrow">${t('Focus time')}</div><div class="big-num" style="margin-top:10px">${fmtDur(st.total)}</div><div class="small muted">${t('{n} this week', { n: fmtDur(st.week) })}</div></div>
     <div class="card pad stat"><div class="eyebrow">${t('Open tasks')}</div><div class="big-num" style="margin-top:10px">${st.open}</div><div class="small muted">${fmtDur(sum(tasks, x => x.est))} ${t('estimated')}</div></div>
     <div class="card pad stat"><div class="eyebrow">${t('Next exam')}</div><div class="big-num" style="margin-top:10px">${st.exam ? diffDays(st.exam.date, today) : '—'}<span style="font-size:14px;font-weight:600;color:var(--text-2)"> ${st.exam ? tn(diffDays(st.exam.date, today), 'day', 'days') : ''}</span></div><div class="small muted trunc">${st.exam ? st.exam.title : t('None scheduled')}</div></div>
   </div>
   <section class="card pad year-chart-card" style="--c:${s.color};margin-bottom:18px">
-    <div class="card-head"><div><h2 class="h2">${t('The school year')}</h2><div class="small muted">${nextCls ? t('Next class: {d}', { d: relDay(nextCls).toLowerCase() }) : t('Not on the timetable yet')}${grades.length ? html` · ${nt(grades.length, 'grade', 'grades')}` : ''}</div></div>
+    <div class="card-head"><div><h2 class="h2">${t('The school year')}</h2><div class="small muted">${nextCls || t('No class scheduled')}${grades.length ? html` · ${nt(grades.length, 'grade', 'grades')}` : ''}</div></div>
       <div class="row wrap"><a class="btn sm ghost hide-m" href="#/grades" data-act="goal-open" data-id="${s.id}">${t('Open in Grades')}${icon('right', 14)}</a><button class="btn sm soft" data-act="new-grade" data-subject="${s.id}">${icon('plus', 14)}${t('Add grade')}</button></div></div>
     ${yearChart(s.id)}
     ${inTerm ? html`<div class="yc-need">${needCalc(s.id, { ...tr, name: t(tr.name) })}</div>` : ''}

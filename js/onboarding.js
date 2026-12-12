@@ -6,12 +6,11 @@ const onb = { step: 0, name: '', school: '', grade: '', picked: null, custom: []
 function renderOnboarding() {
   if (!onb.picked) onb.picked = new Set(DEFAULT_SUBJECTS.map(s => s[0]));
   const legacy = findLegacyLocal();
-  const dots = html`<div class="onb-dots">${[0, 1, 2].map(i => html`<i class="${i === onb.step ? 'on' : i < onb.step ? 'past' : ''}"></i>`)}</div>`;
+  const dots = html`<div class="onb-dots" role="img" aria-label="Step ${onb.step + 1} of 3">${[0, 1, 2].map(i => html`<i class="${i === onb.step ? 'on' : i < onb.step ? 'past' : ''}"></i>`)}</div>`;
   let body;
   if (onb.step === 0) body = html`
-    <div class="onb-logo">${LOGO}</div>
-    <h1 class="h1" style="font-size:34px">${t('Welcome to Studyspace')}</h1>
-    <p class="muted" style="font-size:16px;max-width:420px">${t('Classes, homework, exams, grades and focus time — one calm place for your whole school life.')}</p>
+    <h1 class="h1">${t('Welcome to Studyspace')}</h1>
+    <p class="muted intro-copy">${t('Plan your classes, track assignments and make time to study.')}</p>
     <form class="onb-form" data-submit="onb-next">
       <label class="field"><span>${t('What should we call you?')}</span><input class="input" name="name" value="${onb.name}" placeholder="${t('Your name')}" autofocus autocomplete="given-name"></label>
       <div class="form-grid">
@@ -20,7 +19,7 @@ function renderOnboarding() {
       </div>
       <div class="spread" style="margin-top:4px">
         ${Sync.available ? html`<button type="button" class="linkbtn small" data-act="sync-join">${t('Already use it on another device? Sync')}</button>` : html`<span></span>`}
-        <div class="seg">${[['light', 'sun'], ['dark', 'moon']].map(([k, ic]) => html`<button type="button" class="${document.documentElement.dataset.theme === k ? 'on' : ''}" data-act="onb-theme" data-v="${k}">${icon(ic, 15)}</button>`)}</div>
+        <div class="seg">${[['light', 'sun'], ['dark', 'moon']].map(([k, ic]) => html`<button type="button" class="${document.documentElement.dataset.theme === k ? 'on' : ''}" aria-label="Use ${k} theme" aria-pressed="${String(document.documentElement.dataset.theme === k)}" data-act="onb-theme" data-v="${k}">${icon(ic, 15)}</button>`)}</div>
       </div>
       <button class="btn primary lg" style="margin-top:8px">${t('Continue')}${icon('arrow', 16)}</button>
     </form>`;
@@ -28,12 +27,12 @@ function renderOnboarding() {
     <h1 class="h1">${t('Which subjects do you take?')}</h1>
     <p class="muted">${t('Tap to switch off the ones you do not have. You can change colours and add more later.')}</p>
     <div class="onb-subjects">
-      ${[...DEFAULT_SUBJECTS, ...EXTRA_SUBJECTS].map(([k, en, c, ic]) => html`<button class="onb-subj ${onb.picked.has(k) ? 'on' : ''}" style="--c:${c}" data-act="onb-toggle" data-k="${k}">${icon(ic, 17)}${en}</button>`)}
-      ${onb.custom.map((name, i) => html`<button class="onb-subj on" style="--c:${PALETTE[(i + 3) % PALETTE.length]}" data-act="onb-remove" data-i="${i}">${icon(guessSubjectIcon(name), 17)}${name}${icon('x', 13)}</button>`)}
+      ${[...DEFAULT_SUBJECTS, ...EXTRA_SUBJECTS].map(([k, en, c, ic]) => html`<button class="onb-subj ${onb.picked.has(k) ? 'on' : ''}" style="--c:${c}" aria-pressed="${String(onb.picked.has(k))}" data-act="onb-toggle" data-k="${k}">${icon(ic, 17)}${en}</button>`)}
+      ${onb.custom.map((name, i) => html`<button class="onb-subj on" style="--c:${PALETTE[(i + 3) % PALETTE.length]}" aria-label="Remove ${name}" data-act="onb-remove" data-i="${i}">${icon(guessSubjectIcon(name), 17)}${name}${icon('x', 13)}</button>`)}
     </div>
-    <form class="quick" data-submit="onb-add" style="max-width:360px;width:100%">${icon('plus', 17)}<input name="name" placeholder="${t('Add another subject…')}" autocomplete="off"></form>
+    <form class="quick" data-submit="onb-add" style="max-width:360px;width:100%">${icon('plus', 17)}<input name="name" aria-label="Add another subject" placeholder="${t('Add another subject…')}" autocomplete="off"><button class="btn icon sm primary" aria-label="Add subject">${icon('arrow',16)}</button></form>
     <div class="field" style="align-items:center;margin-top:8px"><span>${t('Your school’s grading scale')}</span>
-      <div class="seg">${[[10, '1 – 10'], [5, '1 – 5'], [100, '0 – 100']].map(([v, l]) => html`<button type="button" class="${state.settings.gradeScale === v ? 'on' : ''}" data-act="onb-scale" data-v="${v}">${l}</button>`)}</div></div>
+      <div class="seg">${[[10, '1 – 10'], [5, '1 – 5'], [100, '0 – 100']].map(([v, l]) => html`<button type="button" class="${state.settings.gradeScale === v ? 'on' : ''}" aria-pressed="${String(state.settings.gradeScale === v)}" data-act="onb-scale" data-v="${v}">${l}</button>`)}</div></div>
     <div class="row" style="margin-top:10px"><button class="btn ghost lg" data-act="onb-back">${t('Back')}</button><button class="btn primary lg" data-act="onb-next2">${t('Continue')}${icon('arrow', 16)}</button></div>`;
   else body = html`
     <h1 class="h1">${onb.name ? t('Almost there, {name}', { name: onb.name.split(' ')[0] }) : t('Almost there')}</h1>
@@ -45,7 +44,10 @@ function renderOnboarding() {
       <button class="onb-choice" data-act="onb-finish" data-how="file"><span class="glyph" style="--c:var(--warn)">${icon('upload', 20)}</span><div><b>${t('Import a backup file')}</b><span>${t('A Studyspace Orbit backup, or a JSON export from the older Studyspace (v1–v8).')}</span></div>${icon('right', 18)}</button>
     </div>
     <button class="btn ghost" data-act="onb-back">${icon('left', 15)}${t('Back')}</button>`;
-  morph($('#app'), html`${DEFS}<div class="onb"><div class="zen-aurora"></div><div class="onb-card" data-key="onb-${onb.step}">${body}${dots}</div></div>`);
+  morph($('#app'), html`${DEFS}<main class="onb"><div class="onb-frame">
+    <div class="onb-scene"><div class="onb-logo">${LOGO}Studyspace</div></div>
+    <div class="onb-card" data-key="onb-${onb.step}">${dots}${body}</div>
+  </div></main>`);
 }
 
 function onbSubjects() {
@@ -54,7 +56,10 @@ function onbSubjects() {
   return out;
 }
 ON.submit['onb-next'] = (form, e) => { e.preventDefault(); const d = Object.fromEntries(new FormData(form).entries()); onb.name = d.name.trim().slice(0, 60); onb.school = d.school.trim().slice(0, 100); onb.grade = d.grade.trim().slice(0, 20); onb.step = 1; requestRender(); };
-ACT['onb-theme'] = el => { state.settings.theme = el.dataset.v; applySettings(); scheduleSave(); requestRender(); };
+ACT['onb-theme'] = el => {
+  Object.assign(onb, Object.fromEntries(new FormData(el.form)));
+  state.settings.theme = el.dataset.v; applySettings(); scheduleSave(); requestRender();
+};
 ACT['onb-toggle'] = el => { const k = el.dataset.k; if (onb.picked.has(k)) onb.picked.delete(k); else onb.picked.add(k); requestRender(); };
 ACT['onb-remove'] = el => { onb.custom.splice(+el.dataset.i, 1); requestRender(); };
 ON.submit['onb-add'] = (form, e) => { e.preventDefault(); const inp = form.elements.name, v = inp.value.trim(); if (v && !onb.custom.includes(v)) onb.custom.push(v.slice(0, 60)); inp.value = ''; requestRender(); };

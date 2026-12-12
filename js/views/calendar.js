@@ -2,7 +2,7 @@
 /* ───────────── Calendar: week time-grid, drag to plan, auto-planner ───────────── */
 
 const HOUR_H = 54, SNAP = 15;
-const calSpan = () => (innerWidth < 640 ? 1 : innerWidth < 1000 ? 3 : 7);
+const calSpan = () => (innerWidth < 640 || ui.cal.single ? 1 : innerWidth < 1000 ? 3 : 7);
 const calStartHour = () => clamp(state.settings.dayStart, 0, 12);
 const calEndHour = () => clamp(state.settings.dayEnd, 16, 24);
 const snapMin = m => Math.round(m / SNAP) * SNAP;
@@ -32,12 +32,13 @@ function calColumn(date) {
       const past = date < todayStr() || (isToday && a.e <= now);
       const subject = subjectOf(a.subjectId);
       const caption = subject && a.kind === 'event' ? (subject.shortName || subject.name) + ' · ' + a.title : a.title;
-      return html`<div title="${caption} · ${a.start}–${a.end}" class="cal-ev ${a.kind} ${a.done ? 'done' : ''} ${past ? 'past' : ''} ${height < 34 ? 'tiny-ev' : ''}" data-key="ev-${a.id}" data-id="${a.id}" data-kind="${a.kind}" data-act="${a.kind === 'event' ? 'edit-event' : 'edit-lesson'}"
+      const description = `${caption} · ${a.start}–${a.end}${a.room ? ' · ' + a.room : ''}`;
+      return html`<button type="button" title="${description}" aria-label="${fmtDate(date,'long')} · ${description}" class="cal-ev ${a.kind} ${a.done ? 'done' : ''} ${past ? 'past' : ''} ${height < 34 ? 'tiny-ev' : ''}" data-key="ev-${a.id}" data-id="${a.id}" data-kind="${a.kind}" data-act="${a.kind === 'event' ? 'edit-event' : 'edit-lesson'}"
         style="top:${top}px;height:${height}px;left:calc(${(a.col / a.cols * 100).toFixed(2)}% + 2px);width:calc(${(100 / a.cols).toFixed(2)}% - 4px);--c:${a.subjectId ? subjColor(a.subjectId) : 'var(--accent)'}">
-        <b>${subject && a.kind === 'lesson' ? subjectLabel(subject.id) : html`${subject ? icon(subject.icon || 'book', 13) : ''} ${a.title}`}</b>
-        <span class="num">${a.start}–${a.end}${a.room ? ` · ${a.room}` : ''}${subject && a.kind === 'event' ? ' · ' + (subject.shortName || subject.name) : ''}</span>
+        <b>${subject && a.kind === 'lesson' ? subjectLabel(subject.id) : html`${subject ? icon(subject.icon || 'book', 13) : ''}<span class="trunc">${a.title}</span>`}</b>
+        <span class="num">${a.start}–${a.end}<span class="cal-context">${a.room ? ` · ${a.room}` : ''}${subject && a.kind === 'event' ? ' · ' + (subject.shortName || subject.name) : ''}</span></span>
         ${a.kind === 'event' ? html`<i class="cal-resize"></i>` : ''}
-      </div>`; })}
+      </button>`; })}
     ${isToday && now > h0 && now < h1 ? html`<div class="cal-now" style="top:${px(now)}px"></div>` : ''}
   </div>`;
 }
@@ -68,29 +69,40 @@ VIEWS.calendar = {
     const hours = Array.from({ length: h1 - h0 }, (_, i) => h0 + i);
     const ws = weekStart(anchor), week = Array.from({ length: 7 }, (_, i) => addDays(ws, i));
     const planned = sum(week, d => sum(eventsOn(d), e => toMin(e.end) - toMin(e.start)));
-    const title = span === 1 ? fmtDate(anchor, 'long') : `${fmtDate(days[0], 'short')} – ${fmtDate(days[span - 1], pd(days[0]).getFullYear() === new Date().getFullYear() ? 'short' : 'full')}`;
+    const last = days[span - 1];
+    const title = start.slice(0, 7) === last.slice(0, 7) ? fmtDate(start, 'month') :
+      `${fmtDate(start, 'mon')}${start.slice(0, 4) !== last.slice(0, 4) ? ' ' + start.slice(0, 4) : ''} – ${fmtDate(last, { month: 'short', year: 'numeric' })}`;
     const unscheduled = openTasks().filter(x => x.est && !state.events.some(e => e.taskId === x.id && e.date >= today)).length;
     return html`
     <div class="page-head">
-      <div><h1 class="h1">${t('Calendar')}</h1><div class="sub">${t('{n} of study planned this week', { n: fmtDur(planned) })}${unscheduled ? html` · ${nt(unscheduled, 'task not scheduled yet', 'tasks not scheduled yet')}` : ''}</div></div>
-      <div class="row wrap">
+      <div><h1 class="h1">${t('Calendar')}</h1><div class="sub">${fmtDur(planned)} planned ${ws === weekStart(today) ? 'this week' : 'for the week'}${unscheduled ? html` · ${nt(unscheduled, 'unscheduled task', 'unscheduled tasks')}` : ''}</div></div>
+      <div class="row wrap cal-actions">
         <button class="btn icon hide-m" data-act="export-ics" title="${t('Export .ics')}">${icon('download', 16)}</button>
-        <button class="btn" data-act="go" data-to="settings/timetable">${icon('book', 16)}<span class="hide-m">${t('Timetable')}</span></button>
+        <button class="btn" data-act="go" data-to="settings/timetable" aria-label="${t('Timetable')}">${icon('book', 16)}<span class="hide-m">${t('Timetable')}</span></button>
         <button class="btn" data-act="new-event">${icon('plus', 16)}${t('Study block')}</button>
         <button class="btn primary" data-act="auto-plan">${icon('sparkles', 16)}${t('Auto-plan')}</button>
       </div>
     </div>
-    <div class="row" style="margin-bottom:14px">
-      <button class="btn icon" data-act="cal-nav" data-d="-1" aria-label="${t('Previous')}">${icon('left', 16)}</button>
-      <button class="btn icon" data-act="cal-nav" data-d="1" aria-label="${t('Next')}">${icon('right', 16)}</button>
-      <button class="btn" data-act="cal-nav" data-d="0">${t('Today')}</button>
-      <div class="h2 grow trunc" style="margin-left:6px">${title}</div>
+    <div class="row cal-toolbar">
+      <h2 class="h2">${title}</h2>
+      <div class="row date-controls">
+        <button class="btn icon" data-act="cal-nav" data-d="-1" aria-label="${t('Previous')}">${icon('left', 16)}</button>
+        <button class="btn" data-act="cal-nav" data-d="0">${t('Today')}</button>
+        <button class="btn icon" data-act="cal-nav" data-d="1" aria-label="${t('Next')}">${icon('right', 16)}</button>
+      </div>
+      ${innerWidth < 640 ? '' : html`<div class="seg" role="group" aria-label="Calendar view">
+        <button data-act="cal-view" data-view="single" class="${span === 1 ? 'on' : ''}" aria-pressed="${String(span === 1)}">Day</button>
+        <button data-act="cal-view" data-view="range" class="${span !== 1 ? 'on' : ''}" aria-pressed="${String(span !== 1)}">${innerWidth < 1000 ? '3 days' : 'Week'}</button>
+      </div>`}
     </div>
-    ${span < 7 ? html`<div class="weekstrip">${week.map(d => html`<button class="${days.includes(d) ? 'on' : ''} ${d === today ? 'today' : ''}" data-act="cal-day" data-date="${d}"><span>${wdName(dow(d), 'short')}</span><b>${pd(d).getDate()}</b>${agendaOn(d).length ? html`<i></i>` : ''}</button>`)}</div>` : ''}
-    <div class="card cal" style="--cols:${span};--hour:${HOUR_H}px">
+    ${span < 7 ? html`<div class="weekstrip" role="group" aria-label="Days of the week">${week.map(d => html`<button class="${days.includes(d) ? 'on' : ''} ${d === today ? 'today' : ''}" data-act="cal-day" data-date="${d}" aria-pressed="${String(days.includes(d))}" aria-label="${fmtDate(d, 'long')}"><span>${wdName(dow(d), 'short')}</span><b>${pd(d).getDate()}</b>${agendaOn(d).length ? html`<i></i>` : ''}</button>`)}</div>` : ''}
+    <div class="card cal ${span === 7 ? 'cal-week' : ''}" style="--cols:${span};--hour:${HOUR_H}px">
       <div class="cal-head">
         <div class="cal-gutter"></div>
-        ${days.map(d => html`<div class="cal-dayhead ${d === today ? 'today' : ''}"><span>${wdName(dow(d), 'short')}</span><b class="num">${pd(d).getDate()}</b>${focusMinOn(d) ? html`<small class="num" title="${t('Focus logged')}">${fmtDur(focusMinOn(d))}</small>` : ''}</div>`)}
+        ${days.map(d => html`<div class="cal-dayhead ${d === today ? 'today' : ''}">
+          ${span === 1 ? html`<strong>${fmtDate(d, 'long')}</strong>` : html`<button data-act="cal-view" data-view="single" data-date="${d}" title="View ${fmtDate(d, 'long')}"><span>${wdName(dow(d), 'short')}</span><b class="num">${pd(d).getDate()}</b></button>`}
+          ${focusMinOn(d) ? html`<small class="num" title="${t('Focus logged')}" aria-label="Focus logged · ${fmtDur(focusMinOn(d))}">${fmtDur(focusMinOn(d))}</small>` : ''}
+        </div>`)}
       </div>
       <div class="cal-head allday">
         <div class="cal-gutter tiny faint">${t('due')}</div>
@@ -110,11 +122,16 @@ ACT['cal-nav'] = el => {
   setUI(u => { u.cal.anchor = d === 0 ? '' : addDays(u.cal.anchor || todayStr(), d * span); });
 };
 ACT['cal-day'] = el => setUI(u => { u.cal.anchor = el.dataset.date; });
+ACT['cal-view'] = el => {
+  const date = el.dataset.date;
+  setUI(u => { u.cal.single = el.dataset.view === 'single'; if (date) u.cal.anchor = date; });
+  if (date) queueMicrotask(() => $('.weekstrip .on')?.focus({ preventScroll: true }));
+};
 ACT['cal-more-due'] = el => setUI(u => {
   const dates = u.cal.expandedDue, date = el.dataset.date;
   if (dates.has(date)) dates.delete(date); else dates.add(date);
 });
-ACT['new-event'] = () => openEventModal();
+ACT['new-event'] = () => openEventModal(route.view === 'calendar' && calSpan() === 1 ? { date: ui.cal.anchor } : {});
 ACT['auto-plan'] = () => openAutoPlan();
 ACT['edit-event'] = el => { if (_calSuppress) return; const ev = byId(state.events, el.dataset.id); if (ev) openEventModal(ev); };
 ACT['edit-lesson'] = el => {
@@ -140,7 +157,7 @@ function classSheet() {
   const grades = state.grades.filter(g => g.subjectId === l.subjectId).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 5);
   const tr = currentTerm(), avg = tr ? subjectAverage(l.subjectId, tr) : null;
   return html`<div class="scrim" data-act="close-class" data-key="class-sheet">
-    <div class="modal classsheet" role="dialog" aria-modal="true" style="--c:${s ? s.color : 'var(--accent)'}">
+    <div class="modal classsheet" role="dialog" aria-label="Class details" aria-modal="true" style="--c:${s ? s.color : 'var(--accent)'}">
       <div class="modal-head">
         <div class="row" style="gap:12px;min-width:0">${subjGlyph(l.subjectId)}<div style="min-width:0"><h2 class="h2 trunc">${s ? s.name : t('Class')}</h2><div class="small muted">${relDay(date)} · <span class="num">${l.start}–${l.end}</span>${l.room ? ` · ${t('Room {r}', { r: l.room })}` : ''}${s && s.teacher ? ` · ${s.teacher}` : ''}${l.was ? html` · <span class="swap-note">${t('instead of {name}', { name: subjName(l.was) })}</span>` : ''}</div></div></div>
         <button type="button" class="btn ghost icon sm" data-act="close-class-x" aria-label="${t('Close')}">${icon('x', 16)}</button>
@@ -247,12 +264,12 @@ document.addEventListener('pointermove', e => {
     const ns = clamp(snapMin(calYToMin(over, e.clientY) - d.grab), h0, h1 - len);
     d.ns = ns; d.ne = ns + len;
     d.el.style.top = px(ns) + 'px'; d.el.classList.add('lifting');
-    const sp = d.el.querySelector('span'); if (sp) sp.textContent = `${fromMin(ns)}–${fromMin(ns + len)}`;
+    const sp = d.el.querySelector('.num'); if (sp) sp.textContent = `${fromMin(ns)}–${fromMin(ns + len)}`;
   } else {
     const ne = clamp(snapMin(calYToMin(d.col, e.clientY)), d.s + SNAP, h1);
     d.ns = d.s; d.ne = ne;
     d.el.style.height = px(ne) - px(d.s) - 2 + 'px';
-    const sp = d.el.querySelector('span'); if (sp) sp.textContent = `${fromMin(d.s)}–${fromMin(ne)}`;
+    const sp = d.el.querySelector('.num'); if (sp) sp.textContent = `${fromMin(d.s)}–${fromMin(ne)}`;
   }
 });
 document.addEventListener('pointerup', () => {

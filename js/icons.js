@@ -2,6 +2,7 @@
 /* ───────────── icon set (24×24, stroke) ───────────── */
 
 const ICONS = {
+  school: '<path d="M3 21V8l9-5 9 5v13H3Zm6 0v-6h6v6M7 10v1m5-1v1m5-1v1"/>',
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M2.5 12h2M19.5 12h2M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/>',
   sidebar: '<rect x="2.5" y="4" width="19" height="16" rx="3"/><path d="M9 4v16"/><path class="sidebar-arrow" d="m16.5 9-3 3 3 3"/>',
   diary: '<rect x="5" y="3" width="14" height="18" rx="2.5"/><path d="M9 3v18M12.5 8h3.5M12.5 12h3.5"/>',

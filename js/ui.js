@@ -19,6 +19,16 @@ function toastUndo(msg) {
 
 /* ── modal stack ── */
 const modalStack = [];
+function containTab(e, container) {
+  const items = [...container.querySelectorAll('button, input, textarea, select, a[href], summary, [tabindex]')]
+    .filter(item => item.tabIndex >= 0 && !item.disabled && item.getClientRects().length);
+  const first = items[0], last = items.at(-1);
+  if (!first || !container.contains(document.activeElement) || (e.shiftKey ? document.activeElement === first : document.activeElement === last)) {
+    e.preventDefault();
+    (e.shiftKey ? last : first)?.focus();
+  }
+}
+
 function openModal({ title, body, foot, cls = '', onSubmit, onClose, onMount, bare }) {
   const scrim = document.createElement('div');
   scrim.className = 'scrim';
@@ -37,13 +47,7 @@ function openModal({ title, body, foot, cls = '', onSubmit, onClose, onMount, ba
   }
   scrim.addEventListener('keydown', e => {
     if (e.key !== 'Tab' || modalStack.at(-1) !== entry) return;
-    const items = [...scrim.querySelectorAll('button, input, textarea, select, a[href], summary, [tabindex]')]
-      .filter(item => item.tabIndex >= 0 && !item.disabled && item.getClientRects().length);
-    const first = items[0], last = items.at(-1);
-    if (!first || (e.shiftKey ? document.activeElement === first : document.activeElement === last)) {
-      e.preventDefault();
-      (e.shiftKey ? last : first)?.focus();
-    }
+    containTab(e, scrim);
   });
   scrim.addEventListener('mousedown', e => { if (e.target === scrim) entry.downOnScrim = true; });
   scrim.addEventListener('mouseup', e => { if (e.target === scrim && entry.downOnScrim) closeModal(entry); entry.downOnScrim = false; });
@@ -96,14 +100,25 @@ function confirmModal(title, text, yesLabel, onYes) {
 }
 
 /* ── popover menu ── */
-let _menuEl = null;
-function closeMenu() { if (_menuEl) { _menuEl.remove(); _menuEl = null; } }
+let _menuEl = null, _menuAnchor = null;
+function closeMenu(restoreFocus = false) {
+  if (!_menuEl) return;
+  _menuEl.remove();
+  const anchor = _menuAnchor;
+  _menuEl = _menuAnchor = null;
+  anchor.removeAttribute('aria-expanded');
+  if (restoreFocus === true && anchor.isConnected) anchor.focus({ preventScroll: true });
+}
 function openMenu(anchor, items) {
   closeMenu();
   const el = document.createElement('div');
   el.className = 'menu';
+  el.setAttribute('role', 'menu');
+  el.setAttribute('aria-label', anchor.getAttribute('aria-label') || anchor.title || anchor.textContent.trim() || 'Actions');
+  anchor.setAttribute('aria-expanded', 'true');
+  _menuAnchor = anchor;
   el.innerHTML = items.map((it, i) => it === '-' ? '<div class="menu-sep"></div>'
-    : html`<button type="button" class="menu-item ${it.danger ? 'danger' : ''}" data-i="${i}">${it.icon ? icon(it.icon, 16) : ''}<span>${it.label}</span>${it.checked ? html`<span style="margin-left:auto;color:var(--accent)">${icon('check', 15)}</span>` : ''}</button>`.s).join('');
+    : html`<button type="button" tabindex="-1" role="menuitem" class="menu-item ${it.danger ? 'danger' : ''}" data-i="${i}">${it.icon ? icon(it.icon, 16) : ''}<span>${it.label}</span>${it.checked ? html`<span style="margin-left:auto;color:var(--accent)">${icon('check', 15)}</span>` : ''}</button>`.s).join('');
   document.body.appendChild(el);
   const r = anchor.getBoundingClientRect(), w = el.offsetWidth, h = el.offsetHeight;
   let x = Math.min(r.left, innerWidth - w - 10), y = r.bottom + 6;
@@ -113,13 +128,29 @@ function openMenu(anchor, items) {
   el.addEventListener('click', e => {
     const b = e.target.closest('[data-i]'); if (!b) return;
     const it = items[+b.dataset.i];
-    closeMenu();
+    closeMenu(true);
     it.fn && it.fn();
   });
   _menuEl = el;
+  const buttons = [...el.querySelectorAll('button')];
+  const focusItem = i => {
+    const button = buttons[(i + buttons.length) % buttons.length];
+    if (!button) return;
+    button.focus({ preventScroll: true });
+    const item = button.getBoundingClientRect(), menu = el.getBoundingClientRect();
+    if (item.bottom > menu.bottom) el.scrollTop += item.bottom - menu.bottom + 6;
+    if (item.top < menu.top) el.scrollTop -= menu.top - item.top + 6;
+  };
+  el.addEventListener('keydown', e => {
+    if (e.key === 'Tab') { closeMenu(true); return; }
+    const i = buttons.indexOf(document.activeElement);
+    const to = { ArrowDown: i + 1, ArrowUp: i - 1, Home: 0, End: buttons.length - 1 }[e.key];
+    if (typeof to === 'number') { e.preventDefault(); focusItem(to); }
+  });
+  focusItem(0);
 }
 document.addEventListener('mousedown', e => { if (_menuEl && !_menuEl.contains(e.target)) closeMenu(); }, true);
-window.addEventListener('scroll', closeMenu, true);
+window.addEventListener('scroll', e => { if (_menuEl && e.target !== _menuEl) closeMenu(); }, true);
 window.addEventListener('resize', closeMenu);
 
 /* ── progress ring ── */

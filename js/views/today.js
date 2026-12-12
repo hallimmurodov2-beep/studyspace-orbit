@@ -26,7 +26,7 @@ function dayOrbit(date) {
   const labels = [[0, '00'], [360, '06'], [720, '12'], [1080, '18']].map(([m, l]) => { const [x, y] = polar(cx, cy, R - 34, ang(m)); return html`<text x="${x.toFixed(1)}" y="${(y + 3.5).toFixed(1)}" text-anchor="middle" class="orbit-lbl">${l}</text>`; });
   const [nx, ny] = polar(cx, cy, R, ang(now));
   const d = new Date();
-  return html`<div class="orbit">
+  return html`<button class="orbit" type="button" data-act="today-schedule" aria-label="${pad(d.getHours())}:${pad(d.getMinutes())}. Jump to today’s schedule" title="Jump to today’s schedule">
     <svg viewBox="0 0 ${S} ${S}" width="${S}" height="${S}" role="img" aria-label="${t('Your day as a 24-hour dial')}">
       <circle cx="${cx}" cy="${cy}" r="${R}" fill="none" stroke="var(--surface-3)" stroke-width="${W}"/>
       <path d="${arcPath(cx, cy, R, ang(22 * 60), ang(24 * 60 + 6.5 * 60))}" stroke="var(--bg)" stroke-width="${W}" fill="none" opacity=".55"/>
@@ -37,7 +37,7 @@ function dayOrbit(date) {
       <div class="orbit-time num">${pad(d.getHours())}<i>:</i>${pad(d.getMinutes())}</div>
       <div class="tiny faint">${fmtDate(date, { weekday: 'short', day: 'numeric', month: 'short' })}</div>
     </div>
-  </div>`;
+  </button>`;
 }
 
 function greeting() {
@@ -59,12 +59,12 @@ function todaySlot(agenda, clock = new Date()) {
   return { now, cur, next, available, minutes: Math.min(state.settings.focusMin, available), tooShort: available < (cur ? 1 : 5) };
 }
 
-function nowPanel(agenda, { now, cur, next, available }) {
+function nowPanel(agenda, { now, cur, next, available }, sessionTask) {
   if (cur) {
     const left = toMin(cur.end) - now, total = toMin(cur.end) - toMin(cur.start);
     return html`<div class="now">
       <div class="eyebrow"><i class="pulse" style="display:inline-block;margin-right:8px"></i>${t('Now')} · ${t('{n} left', { n: minsLabel(left) })}</div>
-      <div class="now-title">${cur.title}</div>
+      <div class="now-title">${cur.taskId && cur.taskId === sessionTask ? 'Scheduled study time' : cur.title}</div>
       <div class="small muted">${cur.start} – ${cur.end}${cur.room ? ` · ${cur.room}` : ''}${next ? html` · ${t('then')} ${next.title}` : ''}</div>
       <div class="bar" style="--c:${cur.subjectId ? subjColor(cur.subjectId) : 'var(--accent)'};margin-top:10px"><i style="width:${Math.round((1 - left / total) * 100)}%"></i></div>
       ${cur.kind === 'lesson' ? html`<button class="btn sm soft now-hw" data-act="open-class" data-id="${cur.id}" data-date="${todayStr()}">${icon('edit', 14)}${t('Write down the homework')}</button>` : ''}
@@ -74,7 +74,7 @@ function nowPanel(agenda, { now, cur, next, available }) {
     const inMin = available;
     return html`<div class="now">
       <div class="eyebrow">${inMin ? t('Free for {n}', { n: minsLabel(inMin) }) : t('Starting in less than a minute')}</div>
-      <div class="now-title">${t('Next')}: ${next.title}</div>
+      <div class="now-title">${next.taskId && next.taskId === sessionTask ? 'Study block' : next.title}</div>
       <div class="small muted">${next.start} – ${next.end}${next.room ? ` · ${next.room}` : ''}</div>
     </div>`;
   }
@@ -113,7 +113,7 @@ function todaySession(slot, assignments) {
   return { task, tasks, fixed, left, logged: task ? logged.get(task.id) || 0 : 0,
     minutes: Math.min(budget, left || Infinity), budget: choice.budget || state.settings.focusMin };
 }
-function upNext(slot, assignments) {
+function upNext(slot, session) {
   const { cur, tooShort } = slot;
   if (Timer.active()) {
     const tk = byId(state.tasks, state.timer.taskId);
@@ -126,7 +126,7 @@ function upNext(slot, assignments) {
   }
   // The adjoining Now panel already shows the class action or the imminent commitment.
   if (cur?.kind === 'lesson' || tooShort) return '';
-  const { task, tasks, fixed, left, logged, minutes, budget } = todaySession(slot, assignments);
+  const { task, tasks, fixed, left, logged, minutes, budget } = session;
   if (!task) {
     const cards = dueCount();
     return html`<div class="upnext stack session-empty">
@@ -146,8 +146,9 @@ function upNext(slot, assignments) {
       ${left ? html`<span>${fmtDur(left)} ${logged ? 'remaining' : 'estimated'}</span>` : logged ? html`<span>${fmtDur(logged)} logged</span>` : ''}</div>
     ${step ? html`<div class="session-step">${icon('list', 15)}<span>Next step · ${step.title}</span></div>` : ''}
     <div class="session-budget" role="group" aria-label="Time available for this session">
-      <span>Time available</span>
+      <span>Time available</span><div class="budget-options">
       ${lengths.map(n => html`<button type="button" data-act="today-budget" data-budget="${n}" aria-pressed="${String(budget === n)}">${n} min</button>`)}
+      </div>
     </div>
     <div class="session-actions">
       <button class="btn primary" data-act="today-focus" data-block="${fixed ? cur.id : ''}" data-id="${task.id}" data-minutes="${minutes}">${icon('play', 14)}${t('Focus {n} min', { n: minutes })}</button>
@@ -224,6 +225,8 @@ VIEWS.today = {
     const agenda = agendaOn(today);
     const slot = todaySlot(agenda);
     const { tasks, blocks } = todayAssignments(today, agenda, slot.now);
+    const session = !Timer.active() && slot.cur?.kind !== 'lesson' && !slot.tooShort ? todaySession(slot, { tasks, blocks }) : null;
+    const showFinished = ui.finishedDate === today;
     const expanded = ui.expandedPlateDate === today;
     const doneToday = state.tasks.filter(x => x.status === 'done' && x.doneAt >= startOfDay());
     const focus = focusMinOn(today), goal = state.settings.dailyGoal;
@@ -237,11 +240,11 @@ VIEWS.today = {
     const off = dayOff(today);
 
     return html`
-    <div class="page-head">
+    <div class="page-head today-head">
       <div>
-        <div class="eyebrow">${fmtDate(today, 'long')}</div>
+        <div class="only-m today-date">${fmtDate(today, 'long')}</div>
         <h1 class="h1">${greeting()}</h1>
-        <div class="sub">${off ? html`<span class="chip warn off-chip">${icon('sun', 12)}${t('No school today')}${off.name ? ` · ${off.name}` : ''}</span> ` : ''}${parts.length ? t('Today: {list}.', { list: parts.join(' · ') }) : off ? '' : t('Nothing urgent today. A good day to get ahead.')}</div>
+        <div class="sub">${off ? html`<span class="chip warn off-chip">${icon('sun', 12)}${t('No school today')}${off.name ? ` · ${off.name}` : ''}</span> ` : ''}${parts.length ? parts.join('  ·  ') + ' today' : off ? '' : t('You’re all caught up for today.')}</div>
       </div>
       <div class="row">
         ${st ? html`<span class="chip streak" title="${t('Days in a row with study activity')}">${icon('flame', 14)}${nt(st, 'day streak', 'day streak')}</span>` : ''}
@@ -249,24 +252,25 @@ VIEWS.today = {
       </div>
     </div>
 
-    ${fileBackupBanner()}${backupBanner()}
+    ${fileBackupBanner()}
     <section class="card orbit-card today-brief">
-      ${upNext(slot, { tasks, blocks })}
-      <div class="today-context">${dayOrbit(today)}${nowPanel(agenda, slot)}</div>
+      ${upNext(slot, session)}
+      <div class="today-context">${dayOrbit(today)}${nowPanel(agenda, slot, session?.task?.id)}</div>
     </section>
     <div class="today-grid">
       <div class="col" style="gap:18px">
 
         <section class="card pad">
           <div class="card-head">
-            <h2 class="h2">${t('On your plate')}</h2>
-            <a class="btn sm ghost" href="#/tasks/today">${t('Open in Tasks')}${icon('right', 14)}</a>
+            <h2 class="h2">Today’s tasks</h2>
+            <a class="btn sm ghost" href="#/tasks/today">${t('View all')}${icon('right', 14)}</a>
           </div>
           ${tasks.length ? html`<div class="tasklist" id="plate-tasks">${(expanded ? tasks : tasks.slice(0, 8)).map(x => taskRow(x, { studyStart: blocks.get(x.id)?.start }))}</div>`
             : html`<div class="empty" style="padding:18px 10px"><b>${doneToday.length ? t('All done for today') : t('Nothing due today')}</b><p>${doneToday.length ? t('{n} finished. Enjoy the breathing room.', { n: nt(doneToday.length, 'task', 'tasks') }) : t('Add what is on your mind — it takes two seconds.')}</p></div>`}
           ${tasks.length > 8 ? html`<button class="btn sm ghost" data-act="expand-plate" aria-controls="plate-tasks" aria-expanded="${String(expanded)}">${expanded ? t('Show less') : t('Show {n} more', { n: tasks.length - 8 })}</button>` : ''}
-          ${doneToday.length && tasks.length ? html`<div class="tiny faint" style="padding:10px 4px 0">${icon('check', 12, 'inl')} ${t('{n} completed today', { n: doneToday.length })}</div>` : ''}
-          <form class="quick inline" data-submit="inline-add" data-due="${today}" style="margin-top:12px">${icon('plus', 17)}<input name="q" autocomplete="off" placeholder="${t('Add a task for today…')}"></form>
+          ${doneToday.length ? html`<button class="finished-toggle" data-act="today-finished" aria-expanded="${String(showFinished)}" aria-controls="plate-finished">${icon('tasks', 16)}${doneToday.length} completed today ${icon('down', 14)}</button>
+            <div id="plate-finished" ${showFinished ? '' : raw('hidden')}>${showFinished ? doneToday.map(task => taskRow(task)) : ''}</div>` : ''}
+          <form class="quick inline" data-submit="inline-add" data-due="${today}" style="margin-top:12px">${icon('plus', 17)}<input name="q" aria-label="Add a task for today" autocomplete="off" placeholder="${t('Add a task for today…')}"><button class="btn icon sm primary" aria-label="Save task">${icon('arrow', 16)}</button></form>
         </section>
 
         ${exams.length ? html`<section class="card pad">
@@ -283,28 +287,36 @@ VIEWS.today = {
       </div>
 
       <div class="col" style="gap:18px">
-        ${yearCard()}
-        <section class="card pad">
+        <section class="card pad today-goal">
+          <div class="card-head"><h2 class="h2">Focus goal</h2><a class="btn sm ghost" href="#/insights">Insights ${icon('right', 14)}</a></div>
           <div class="row" style="gap:18px">
             ${ring(focus / goal, 92, 9, 'url(#orbitGrad)', html`<div><div class="big-num" style="font-size:22px">${focus}</div><div class="tiny faint">/ ${goal} ${t('min')}</div></div>`)}
             <div class="grow">
-              <div class="h2">${focus >= goal ? t('Goal reached') : focus ? t('{n} to go', { n: minsLabel(goal - focus) }) : t('Focus goal')}</div>
+              <div class="h2">${focus >= goal ? t('Goal reached') : focus ? t('{n} to go', { n: minsLabel(goal - focus) }) : minsLabel(goal) + ' to go'}</div>
               <div class="small muted">${t('This week')}: <b class="num" style="color:var(--text)">${fmtDur(sum(week, w => w.min))}</b></div>
               <div class="weekbars">${week.map(w => html`<div class="${w.d === today ? 'on' : ''}" title="${fmtDate(w.d, 'short')}: ${fmtDur(w.min)}"><i style="height:${Math.max(6, Math.round(w.min / weekMax * 100))}%" class="${w.min >= goal ? 'hit' : ''} ${w.min ? '' : 'zero'}"></i><span>${wdName(dow(w.d), 'narrow')}</span></div>`)}</div>
             </div>
           </div>
         </section>
 
-        <section class="card pad">
+        <section class="card pad" id="today-schedule" tabindex="-1">
           <div class="card-head"><h2 class="h2">${t('Schedule')}</h2><a class="btn sm ghost" href="#/calendar">${t('Week')}${icon('right', 14)}</a></div>
           ${agendaList(agenda, today)}
         </section>
+        ${yearCard()}
+        ${backupBanner()}
 
       </div>
     </div>`;
   },
 };
 
+ACT['today-finished'] = () => setUI(u => { u.finishedDate = u.finishedDate === todayStr() ? '' : todayStr(); });
+ACT['today-schedule'] = () => {
+  const schedule = $('#today-schedule');
+  schedule.focus({ preventScroll: true });
+  schedule.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
+};
 ACT['today-add-task'] = () => openQuickAdd('', { due: todayStr() });
 ACT['today-budget'] = el => setUI(u => {
   u.todaySession = { date: todayStr(), budget: Number(el.dataset.budget) };

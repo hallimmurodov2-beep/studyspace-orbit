@@ -5,7 +5,7 @@
 const SANDBOX = /[?&]sandbox\b/.test(location.search);
 const STORE_KEY = SANDBOX ? 'studyspace.orbit.sandbox' : 'studyspace.orbit.v1';
 const BACKUP_KEY = SANDBOX ? 'studyspace.orbit.sandbox.backups' : 'studyspace.orbit.backups';
-const APP_VERSION = '3.1';
+const APP_VERSION = '3.2';
 
 const PALETTE = ['#7b6cff', '#3d8bff', '#16b8c9', '#2fbf71', '#9ccc3c', '#f2b92f', '#ff8a3d', '#ff5d5d', '#ff5c9a', '#c264ff', '#8a94ab', '#b08968'];
 const ACCENTS = { violet: '#7b6cff', blue: '#3d8bff', teal: '#14b8a6', green: '#2fbf71', orange: '#ff8a3d', pink: '#ff5c9a' };
@@ -154,7 +154,7 @@ function applySettings() {
   root.dataset.accent = s.accent;
   root.lang = 'en';
   const meta = $('meta[name="theme-color"]');
-  if (meta) meta.content = th === 'dark' ? '#0b0d13' : '#f4f5f9';
+  if (meta) meta.content = th === 'dark' ? '#10121d' : '#f6f7fb';
 }
 
 /* cross-tab: another tab saved → adopt it */
@@ -268,10 +268,12 @@ function dueOrPlannedToday(task, today) {
   return (task.due && task.due <= today) || task.planned === today || task.status === 'doing';
 }
 
+function plateTasks(today, blocks) {
+  return openTasks().filter(task => dueOrPlannedToday(task, today) || blocks.has(task.id));
+}
 function todayAssignments(today = todayStr(), agenda = agendaOn(today), now = nowMin()) {
   const blocks = plateBlocks(agenda, now);
-  const tasks = openTasks().filter(task => dueOrPlannedToday(task, today) || blocks.has(task.id))
-    .sort((a, b) => taskScore(b) - taskScore(a));
+  const tasks = plateTasks(today, blocks).sort((a, b) => taskScore(b) - taskScore(a));
   return { tasks, blocks };
 }
 

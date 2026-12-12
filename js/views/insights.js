@@ -2,35 +2,50 @@
 /* ───────────── Insights: where the time went, and what it bought ───────────── */
 
 function focusChart(from, days, sessions) {
-  const W = 760, H = 330, L = 38, R = 8, T = 12, B = 28;
-  const weekly = days > 45;
-  const buckets = [];
-  if (weekly) { for (let d = weekStart(from); d <= todayStr(); d = addDays(d, 7)) buckets.push({ from: d < from ? from : d, to: addDays(d, 6) > todayStr() ? todayStr() : addDays(d, 6), label: fmtDate(d, 'short') }); }
-  else for (let i = 0; i < days; i++) { const d = addDays(from, i); buckets.push({ from: d, to: d, label: days <= 10 ? wdName(dow(d), 'short') : String(pd(d).getDate()), date: d }); }
+  const weekly = days > 45, today = todayStr(), buckets = [];
+  for (let d = weekly ? weekStart(from) : from; d <= today; d = addDays(d, weekly ? 7 : 1)) {
+    const end = weekly ? addDays(d, 6) : d;
+    buckets.push({ from: d < from ? from : d, to: end > today ? today : end });
+  }
   for (const b of buckets) {
     const ss = sessions.filter(s => s.date >= b.from && s.date <= b.to);
     b.parts = [...groupBy(ss, s => (subjectOf(s.subjectId) ? s.subjectId : '')).entries()].map(([id, list]) => ({ id, min: sum(list, s => s.min) })).sort((a, b2) => b2.min - a.min);
     b.total = sum(b.parts, p => p.min);
   }
   const goal = state.settings.dailyGoal * (weekly ? 7 : 1);
-  const max = Math.max(goal * 1.1, ...buckets.map(b => b.total), 30);
-  const step = max > 600 ? 120 : max > 240 ? 60 : max > 100 ? 30 : 15;
-  const y = v => T + (H - T - B) * (1 - v / max);
-  const bw = (W - L - R) / buckets.length, barW = Math.min(34, bw * 0.68);
-  const grid = [];
-  for (let v = 0; v <= max; v += step) grid.push(html`<line x1="${L}" x2="${W - R}" y1="${y(v).toFixed(1)}" y2="${y(v).toFixed(1)}" stroke="var(--line)"/><text x="${L - 8}" y="${(y(v) + 4).toFixed(1)}" text-anchor="end" class="ax">${v >= 60 ? round1(v / 60) + t('h') : v}</text>`);
-  const labelEvery = Math.ceil(buckets.length / (innerWidth < 700 ? 8 : 16));
-  return html`<svg viewBox="0 0 ${W} ${H}" class="chart" role="img" aria-label="${t('Focus time per day')}">
-    ${grid}
-    <line x1="${L}" x2="${W - R}" y1="${y(goal).toFixed(1)}" y2="${y(goal).toFixed(1)}" stroke="var(--accent)" stroke-dasharray="4 5" opacity=".7"/>
-    <text x="${W - R}" y="${(y(goal) - 5).toFixed(1)}" text-anchor="end" class="ax" fill="var(--accent)" style="fill:var(--accent)">${t('goal')}</text>
+  const peak = Math.max(goal, ...buckets.map(b => b.total), 30);
+  const step = [10, 15, 30, 60, 120, 180, 240, 360, 720, 1440].find(n => n * 5 >= peak) || Math.ceil(peak / 300) * 60;
+  const ticks = Math.ceil(peak / step), max = ticks * step;
+  const percent = n => (n / max * 100).toFixed(3) + '%';
+  const focusLabel = weekly ? t('Focus time per week') : t('Focus time per day');
+  const axisLabel = (b, i) => {
+    if (days === 7) return fmtDate(b.from, 'wd');
+    const every = weekly ? 2 : 5;
+    if (i % every || buckets.length - i < every / 2) return '';
+    return html`<span class="plot-day ${i % (2 * every) ? 'midpoint' : ''}">${fmtDate(b.from)}</span>`;
+  };
+  return html`<div class="plot-key small muted">
+    <span>${t('{n} a day on average', { n: fmtDur(sum(sessions, s => s.min) / days) })}</span>
+    <span><i></i>${weekly ? t('Weekly goal') : t('Daily goal')} · ${fmtDur(goal)}</span>
+  </div>
+  <div class="focus-plot" role="group" aria-label="${focusLabel}">
+    ${Array.from({length: ticks + 1}, (_, i) => html`<div class="plot-tick" style="bottom:${percent(i * step)}"><span>${fmtDur(i * step)}</span></div>`)}
+    <div class="plot-goal" style="bottom:${percent(goal)}"></div>
     ${buckets.map((b, i) => {
-      const x = L + i * bw + (bw - barW) / 2; let acc = 0;
-      const rects = b.parts.map((p, pi) => { const y1 = y(acc + p.min), hgt = y(acc) - y1; acc += p.min; return html`<rect x="${x.toFixed(1)}" y="${y1.toFixed(1)}" width="${barW.toFixed(1)}" height="${Math.max(0.5, hgt - (pi < b.parts.length - 1 ? 1.5 : 0)).toFixed(1)}" rx="3" fill="${p.id ? subjColor(p.id) : 'var(--text-3)'}"/>`; });
-      return html`<g class="barcol">${b.total ? rects : html`<rect x="${x.toFixed(1)}" y="${(y(0) - 2).toFixed(1)}" width="${barW.toFixed(1)}" height="2" rx="1" fill="var(--surface-3)"/>`}
-        ${i % labelEvery === 0 ? html`<text x="${(x + barW / 2).toFixed(1)}" y="${H - 8}" text-anchor="middle" class="ax ${b.date === todayStr() ? 'now' : ''}">${b.label}</text>` : ''}
-        <rect x="${(L + i * bw).toFixed(1)}" y="${T}" width="${bw.toFixed(1)}" height="${H - T - B}" fill="transparent"><title>${weekly ? `${fmtDate(b.from, 'short')} – ${fmtDate(b.to, 'short')}` : fmtDate(b.from, 'long')}: ${fmtDur(b.total)}</title></rect></g>`; })}
-  </svg>`;
+      const date = weekly ? fmtDate(b.from) + ' – ' + fmtDate(b.to) : fmtDate(b.from, 'long');
+      const label = date + ', ' + fmtDur(b.total);
+      return html`<button class="plot-column ${b.to === today ? 'now' : ''}" data-act="study-history" data-from="${b.from}" data-through="${b.to}"
+        aria-label="${label}" aria-haspopup="dialog" ${b.total ? '' : raw('disabled')}>
+        <span class="plot-stack" style="height:${percent(b.total)}">${b.parts.map(p => html`<i style="flex:${p.min};background:${p.id ? subjColor(p.id) : 'var(--text-3)'}"></i>`)}</span>
+        <span class="plot-date">${axisLabel(b, i)}</span>
+        ${b.total ? html`<span class="plot-tip" style="--anchor:${(i * 100 / (buckets.length - 1)).toFixed(2)}%" aria-hidden="true"><b>${date}</b>
+          ${b.parts.slice(0, 4).map(p => html`<span><i class="dot" style="--c:${p.id ? subjColor(p.id) : 'var(--text-3)'}"></i><span class="trunc grow">${p.id ? subjName(p.id) : t('No subject')}</span>${fmtDur(p.min)}</span>`)}
+          ${b.parts.length > 4 ? html`<span>+ ${nt(b.parts.length - 4, 'more subject', 'more subjects')}</span>` : ''}
+          ${b.parts.length > 1 ? html`<span class="plot-sum">${t('Total')}<b>${fmtDur(b.total)}</b></span>` : ''}
+        </span>` : ''}
+      </button>`;
+    })}
+  </div>`;
 }
 
 function donut(parts, total) {
@@ -90,24 +105,33 @@ VIEWS.insights = {
     const ratio = est.length >= 2 ? sum(est, x => taskLogged(x.id)) / sum(est, x => x.est) : null;
     const rated = sessions.filter(s => s.rating);
     const onTime = done.filter(x => x.due), onTimeN = onTime.filter(x => ymd(new Date(x.doneAt)) <= x.due).length;
-    const tile = (label, value, sub, ic) => html`<div class="card pad stat"><div class="spread"><div class="eyebrow">${label}</div><span class="faint">${icon(ic, 16)}</span></div><div class="big-num" style="margin-top:10px">${value}</div><div class="small muted">${sub}</div></div>`;
+    const subjectButton = p => html`<button class="subject-time small" data-act="study-history" aria-haspopup="dialog" data-from="${from}" data-through="${today}" data-subject="${p.id || '__none'}" title="${p.name} · Study history">
+            <i class="dot" style="--c:${p.color}"></i><span class="trunc">${p.name}</span><span class="num">${fmtDur(p.min)}</span><span class="num muted">${Math.round(p.min / total * 100)}%</span>
+          </button>`;
+    const tile = (label, value, sub, ic) => html`<div class="card pad stat"><div class="spread"><div class="eyebrow">${label}</div><span class="stat-icon">${icon(ic, 16)}</span></div><div class="big-num" style="margin-top:10px">${value}</div><div class="small muted">${sub}</div></div>`;
 
     return html`
     <div class="page-head">
-      <div><h1 class="h1">${t('Insights')}</h1><div class="sub">${t('Effort you can see. {a} – {b}.', { a: fmtDate(from, 'short'), b: fmtDate(today, 'short') })}</div></div>
-      <div class="seg">${[[7, '7 days'], [30, '30 days'], [90, '90 days']].map(([n, l]) => html`<button class="${days === n ? 'on' : ''}" data-act="insight-range" data-n="${n}">${t(l)}</button>`)}</div>
+      <div><h1 class="h1">${t('Insights')}</h1><div class="sub">${t('{a} – {b}', { a: fmtDate(from, 'short'), b: fmtDate(today, 'short') })}</div></div>
+      <div class="seg">${[[7, '7 days'], [30, '30 days'], [90, '90 days']].map(([n, l]) => html`<button class="${days === n ? 'on' : ''}" aria-pressed="${String(days === n)}" data-act="insight-range" data-n="${n}">${t(l)}</button>`)}</div>
     </div>
     ${state.sessions.length || state.tasks.length ? html`
-    <div class="stat-row">
-      ${tile(t('Focus time'), fmtDur(total), delta == null ? t('{n} a day on average', { n: fmtDur(total / days) }) : html`<span style="color:${delta >= 0 ? 'var(--ok)' : 'var(--danger)'};font-weight:650">${delta >= 0 ? '↑' : '↓'} ${Math.abs(delta)}%</span> ${t('vs previous period')}`, 'timer')}
-      ${tile(t('Study days'), html`${activeDaysN}<span style="font-size:15px;color:var(--text-3)"> / ${days}</span>`, t('{n} sessions', { n: sessions.length }), 'calendar')}
-      ${tile(t('Tasks done'), done.length, onTime.length ? t('{p}% on time', { p: Math.round(onTimeN / onTime.length * 100) }) : t('keep going'), 'tasks')}
-      ${tile(t('Streak'), html`${streak()}<span style="font-size:15px;color:var(--text-3)"> ${tn(streak(), 'day', 'days')}</span>`, t('best: {n}', { n: bestStreak() }), 'flame')}
+    <div class="stat-row progress-stats">
+      ${tile(t('Focus time'), fmtDur(total), delta == null ? t('in this period') : html`<span style="color:${delta >= 0 ? 'var(--ok)' : 'var(--danger)'};font-weight:650">${delta >= 0 ? '↑' : '↓'} ${Math.abs(delta)}%</span> ${t('vs prior {n}d', {n: days})}`, 'timer')}
+      ${tile(t('Study days'), html`${activeDaysN}<span style="font-size:15px;color:var(--text-3)"> / ${days}</span>`, nt(sessions.length, 'session', 'sessions'), 'calendar')}
+      ${tile(t('Tasks done'), done.length, onTime.length ? t('{p}% on time', { p: Math.round(onTimeN / onTime.length * 100) }) : t('in this period'), 'tasks')}
+      ${tile(t('Streak'), html`${streak()}<span style="font-size:15px;color:var(--text-3)"> ${tn(streak(), 'day', 'days')}</span>`, t('Best · {n}', { n: nt(bestStreak(), 'day', 'days') }), 'flame')}
     </div>
     <div class="insight-grid">
-      <section class="card pad span2"><div class="card-head"><h2 class="h2">${days > 45 ? t('Focus time per week') : t('Focus time per day')}</h2><button class="btn sm" data-act="study-history" data-from="${from}" data-through="${today}">${icon('list', 14)} Study history</button></div><div class="legend hide-m">${parts.slice(0, 5).map(p => html`<span><i class="dot" style="--c:${p.color}"></i>${p.name}</span>`)}</div>${focusChart(from, days, sessions)}</section>
-      <section class="card pad"><div class="card-head"><h2 class="h2">${t('By subject')}</h2></div>
-        ${total ? html`<div class="donut-wrap">${donut(parts, total)}<div class="col grow" style="gap:8px;min-width:150px">${parts.slice(0, 7).map(p => html`<div><div class="spread small"><span class="row trunc" style="gap:7px"><i class="dot" style="--c:${p.color}"></i><span class="trunc">${p.name}</span></span><span class="num muted">${fmtDur(p.min)} · ${Math.round(p.min / total * 100)}%</span></div></div>`)}</div></div>` : html`<div class="small muted">${t('No focus time in this period yet.')}</div>`}
+      <section class="card pad focus-report"><div class="card-head"><h2 class="h2">${days > 45 ? t('Focus time per week') : t('Focus time per day')}</h2><button class="btn sm" data-act="study-history" data-from="${from}" data-through="${today}">${icon('list', 14)} Study history</button></div>
+        ${total ? focusChart(from, days, sessions) : html`<div class="plot-empty">${icon('timer', 28)}${t('No focus time in this period yet.')}<a href="#/focus" class="btn sm">${t('Start a focus session')}</a></div>`}
+      </section>
+      <section class="card pad by-subject"><div class="card-head"><h2 class="h2">${t('By subject')}</h2></div>
+        ${total ? html`<div class="donut-wrap">${donut(parts, total)}
+          <div class="subject-key">${parts.slice(0,6).map(subjectButton)}
+            ${parts.length > 6 ? html`<details data-key="subject-breakdown-${days}">
+              <summary class="small"><span>${parts.length - 6} more</span><span>Show less</span>${icon('down', 14)}</summary>
+              ${parts.slice(6).map(subjectButton)}</details>` : ''}</div></div>` : html`<div class="small muted">${t('Log a focus session to compare your subjects.')}</div>`}
       </section>
       <section class="card pad"><div class="card-head"><h2 class="h2">${t('When you study')}</h2></div>${hours.svg}
         <div class="small muted" style="margin-top:8px">${hours.peak >= 0 ? t('Your timer recorded the most study time between {a} and {b}.', { a: pad(hours.peak) + ':00', b: pad((hours.peak + 1) % 24) + ':00' }) : t('Finish a timed session to see when you study.')}</div>
@@ -130,7 +154,7 @@ VIEWS.insights = {
 };
 ACT['insight-range'] = el => setUI(u => { u.insights.range = +el.dataset.n; });
 
-function openStudyHistory(from, through) {
+function openStudyHistory(from, through, subjectId) {
   const subjects = state.subjects.filter(s => state.sessions.some(log => log.subjectId === s.id && log.date >= from && log.date <= through));
   let page = 0;
   openModal({
@@ -145,6 +169,7 @@ function openStudyHistory(from, through) {
       <button type="button" class="btn" data-close>Done</button>`,
     onMount: el => {
       const filter = el.querySelector('[data-history-subject]');
+      if (subjectId) filter.value = subjectId;
       function draw() {
         const logs = state.sessions.filter(s => s.date >= from && s.date <= through &&
           (!filter.value || filter.value === (subjectOf(s.subjectId)?.id || '__none')))
@@ -195,4 +220,4 @@ function openStudyHistory(from, through) {
     },
   });
 }
-ACT['study-history'] = el => openStudyHistory(el.dataset.from, el.dataset.through);
+ACT['study-history'] = el => openStudyHistory(el.dataset.from, el.dataset.through, el.dataset.subject);

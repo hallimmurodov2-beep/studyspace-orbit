@@ -41,24 +41,24 @@ function diaryDay(d) {
         <input name="q" data-input="diary-parse-date" aria-label="${t('Homework')}" required autocomplete="off" placeholder="${t('Homework…')}">
         <label>${next ? t('Next {name} class · {date}', {name:subjName(subjectId), date:fmtDate(next,'short')}) : t('Due date')}<input type="date" required aria-label="${t('Due date')}" name="due" value="${next || date}"></label>
         <div class="row"><button class="btn sm primary">${t('Save')}</button><button type="button" class="btn sm ghost" data-act="diary-cancel">${t('Cancel')}</button></div></form>`
-        : canAdd ? html`<button class="dy-add ${list.length ? '' : 'wide'}" data-act="diary-add" data-subject="${subjectId}" data-date="${date}" aria-label="${t('Add homework')}">${icon('plus', 13)}</button>` : ''}
+        : canAdd ? html`<button class="dy-add ${list.length ? '' : 'wide'}" data-act="diary-add" data-subject="${subjectId}" data-date="${date}" title="Add homework" aria-label="Add homework · ${subjName(subjectId)} · ${fmtDate(date)}">${icon('plus', 14)}${list.length ? '' : html`<span>Homework</span>`}</button>` : ''}
     </div>`;
   };
   return html`<section class="card dy-day ${date === today ? 'today' : ''} ${date < today ? 'past' : ''} ${d.off ? 'off' : ''}" data-key="dy-${date}" data-date="${date}">
     <header class="dy-head">
       <b>${wdName(dow(date), 'long')}</b><span class="muted num">${fmtDate(date, 'short')}</span>
       ${date === today ? html`<span class="chip accent">${t('Today')}</span>` : ''}
-      ${d.exams.map(e => html`<a class="chip warn" href="#/exams">${icon('exam', 12)}<span class="trunc">${e.title}</span></a>`)}
       <span class="grow"></span>
-      ${tasks.length ? html`<span class="tiny ${done === tasks.length ? 'dy-alldone' : 'faint'} num">${done === tasks.length ? icon('check', 12) : ''}${done}/${tasks.length}</span>` : ''}
+      ${tasks.length ? html`<span class="dy-count tiny ${done === tasks.length ? 'dy-alldone' : 'faint'} num" title="Homework · ${done} of ${tasks.length} done">${icon(done === tasks.length ? 'check' : 'tasks', 13)}${done}/${tasks.length}</span>` : ''}
       <button class="btn icon sm ghost dy-menu no-print" data-act="diary-day-menu" data-date="${date}" aria-label="${t('Day options')}">${icon('more', 15)}</button>
     </header>
+    ${d.exams.length ? html`<div class="dy-exams">${d.exams.map(e => html`<a class="chip warn" href="#/exams" title="${e.title}">${icon('exam', 12)}<span class="trunc">${e.title}</span></a>`)}</div>` : ''}
     ${d.rows.length ? d.rows.map((r, i) => { const l = r.lesson, s = subjectOf(l.subjectId); return html`
       <div class="dy-row" style="--c:${s ? s.color : 'var(--accent)'}" data-key="dyr-${date}-${l.id}">
         <span class="dy-n num">${i + 1}</span>
         <button class="dy-subj" data-act="open-class" data-id="${l.id}" data-date="${date}" title="${l.start}–${l.end}${l.room ? ' · ' + l.room : ''}">${s ? subjectLabel(s.id) : t('Class')}<small class="num">${l.was ? html`<i class="dy-swap" title="${t('instead of {name}', { name: subjName(l.was) })}">${icon('swap', 10)}</i>` : ''}${l.start}</small></button>
         ${hwCell(l.subjectId, r.hw, r.first, l.id)}
-        <div class="dy-mark">${r.marks.map(diaryMark)}${r.first && !r.marks.length && date <= today ? html`<button class="dy-add" data-act="diary-grade" data-subject="${l.subjectId}" data-date="${date}" aria-label="${t('Add grade')}">${icon('plus', 13)}</button>` : ''}</div>
+        <div class="dy-mark">${r.marks.map(diaryMark)}${r.first && !r.marks.length && date <= today ? html`<button class="dy-add" data-act="diary-grade" data-subject="${l.subjectId}" data-date="${date}" title="Add grade" aria-label="Add grade · ${subjName(l.subjectId)} · ${fmtDate(date)}">${icon('star', 14)}</button>` : ''}</div>
       </div>`; }) : d.off ? html`<div class="dy-empty off">${icon('sun', 15)}<span><b>${t('No school')}</b>${d.off.name ? html` · ${d.off.name}` : ''}</span></div>` : html`<div class="dy-empty">${t('No classes')}</div>`}
     ${d.cancelled.length ? html`<div class="dy-cancelled" data-key="dyc-${date}"><span class="trunc">${t('Cancelled: {list}', { list: d.cancelled.map(l => subjName(l.subjectId) || t('Class')).join(', ') })}</span><button class="linkbtn no-print" data-act="diary-restore" data-date="${date}">${t('Restore')}</button></div>` : ''}
     ${d.other.length || d.otherMarks.length || adding('') ? html`
@@ -120,30 +120,44 @@ VIEWS.diary = {
     const avg = marks.length ? sum(marks, normGrade) / marks.length : null;
     const thisWeek = ws === weekStart(today), tr = termOf(ws) || termOf(addDays(ws, 6));
     return html`
+    <div class="diary-controls">
     <div class="page-head">
       <div><h1 class="h1">${t('Diary')}</h1><div class="sub">${thisWeek ? t('This week') : `${fmtDate(ws, 'short')} – ${fmtDate(addDays(ws, 6), 'short')}`}${tr ? html` · ${t(tr.name)}` : ''} · ${tasks.length ? t('homework {a} of {b} done', { a: done, b: tasks.length }) : t('no homework written down')}${avg != null ? html` · ${nt(marks.length, 'grade', 'grades')}, ${t('average')} <b class="num">${fmtGrade(avg)}</b>` : ''}</div></div>
-      <div class="row wrap no-print">
+      <div class="row wrap no-print date-controls">
         <button class="btn icon" data-act="diary-nav" data-d="-1" aria-label="${t('Previous')}">${icon('left', 16)}</button>
         <button class="btn" data-act="diary-nav" data-d="0">${t('Today')}</button>
         <button class="btn icon" data-act="diary-nav" data-d="1" aria-label="${t('Next')}">${icon('right', 16)}</button>
         <button class="btn hide-m" data-act="diary-print">${icon('download', 16)}${t('Print')}</button>
       </div>
     </div>
-    <div class="dy-view-switch seg no-print" role="group" aria-label="Diary view">
-      <button class="${homework ? '' : 'on'}" aria-pressed="${String(!homework)}" data-act="diary-mode" data-mode="timetable">${icon('diary',14)} Timetable</button>
-      <button class="${homework ? 'on' : ''}" aria-pressed="${String(homework)}" data-act="diary-mode" data-mode="homework">${icon('tasks',14)} Homework</button>
+    <div class="dy-toolbar no-print">
+      <div class="dy-view-switch seg" role="group" aria-label="Diary view">
+        <button class="${homework ? '' : 'on'}" aria-pressed="${String(!homework)}" data-act="diary-mode" data-mode="timetable">${icon('diary',14)} Timetable</button>
+        <button class="${homework ? 'on' : ''}" aria-pressed="${String(homework)}" data-act="diary-mode" data-mode="homework">${icon('tasks',14)} Homework</button>
+      </div>
+      ${homework || !data.some(d => d.rows.length || d.other.length || d.otherMarks.length || d.exams.length || d.off || d.cancelled.length) ? '' : html`
+        <div class="dy-shortcuts" role="group" aria-label="Jump to day">
+          ${days.map(d => html`<button data-act="diary-show-day" data-date="${d}" class="${d === today ? 'today' : ''}" aria-label="Jump to ${fmtDate(d,'long')}" aria-current="${d === today ? 'date' : 'false'}">
+            <span>${fmtDate(d, 'wd')}</span><b class="num">${pd(d).getDate()}</b>
+          </button>`)}
+        </div>`}
+    </div>
     </div>
     ${homework ? diaryHomeworkWeek(days, tasks) : html`
     ${!state.lessons.length ? html`<div class="card" style="margin-bottom:16px">${emptyState('diary', t('Add your timetable first'), t('The diary lists each day’s classes with a place for the homework and the mark, like the paper one.'), html`<div class="row wrap" style="justify-content:center"><button class="btn primary" data-act="paste-timetable">${icon('list', 16)}${t('Paste timetable')}</button><a class="btn" href="#/settings/timetable">${t('Set up timetable')}</a></div>`)}</div>` : ''}
     ${state.lessons.length || tasks.length || marks.length || data.some(d => d.date === ui.diary.day || d.exams.length || d.off || d.cancelled.length) ? html`<div class="diary">${data.map(diaryDay)}</div>
-    <div class="hint no-print" style="margin-top:12px">${t('Homework sits on the day it is due. Tap a subject for the class sheet, + to write homework or a mark.')}</div>` : ''}`}`;
+    <div class="hint no-print" style="margin-top:12px">${t('Tap a subject for class details, + to add homework or the star to record a grade.')}</div>` : ''}`}`;
   },
   after() {
     if (ui.diary.scrollDay) {
       const date = ui.diary.scrollDay;
       delete ui.diary.scrollDay;
       const day = $(`.dy-day[data-date="${date}"]`);
-      if (day) { day.tabIndex = -1; day.focus({ preventScroll: true }); day.scrollIntoView({ block: 'start' }); }
+      if (day) {
+        day.tabIndex = -1;
+        day.focus({ preventScroll: true });
+        day.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
+      }
     }
   },
 };
