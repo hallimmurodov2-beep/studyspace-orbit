@@ -332,6 +332,44 @@ function findSlot(date, minutes) {
   return [start, start + minutes];
 }
 
+/* A handoff is a single draft in local wall time. Never merge workspace
+   records, infer a linked task, or accept an id from the other app. */
+const validCalendarDate = value => isYmd(value) && ymd(pd(value)) === value;
+function calendarDraft({ date, start, end, title }) {
+  if (!validCalendarDate(date) || !isTime(start) || !isTime(end) || end <= start ||
+      typeof title !== 'string' || !title.trim() || [...title].length > 200 || /[\u0000-\u001f\u007f-\u009f]/.test(title)) return null;
+  return { date, start, end, title: title.trim() };
+}
+
+function readCalendarDraft(query) {
+  if (!query || query.length > 4096) return null;
+  // URLSearchParams alone would silently substitute a replacement character
+  // for malformed UTF-8. Check encoding first, then split before decoding.
+  try { decodeURIComponent(query); } catch { return null; }
+  const params = new URLSearchParams(query);
+  if ([...params].length !== 4 || !['date', 'start', 'end', 'title'].every(key => params.has(key))) return null;
+  return calendarDraft(Object.fromEntries(params));
+}
+
+function shareCalendarDraft(form) {
+  const draft = calendarDraft(Object.fromEntries(new FormData(form)));
+  if (!draft) {
+    toast(t('Enter a title of up to 200 characters and a valid start and end on the same day.'), { kind: 'danger' });
+    return;
+  }
+  openModal({
+    title: t('Open in coolyUI Calendar?'), cls: 'narrow',
+    body: html`<div class="stack" style="overflow-wrap:anywhere">
+        <strong>${draft.title}</strong>
+        <div class="muted">${fmtDate(draft.date, 'long')} · ${draft.start}–${draft.end}</div>
+      </div>
+      <p class="small muted">Only this title, date and time will open in the Mac app. Review the copy there before saving. Changes in either app stay separate.</p>`,
+    foot: html`<button type="button" class="btn ghost" data-close>Cancel</button>
+      <button class="btn primary">${icon('calendar', 16)}Open Calendar</button>`,
+    onSubmit: () => { location.href = 'coolycalendar://study?' + new URLSearchParams(draft); },
+  });
+}
+
 /* ── study block editor ── */
 function reviewBlockTime({ date, start, end }, editingId) {
   if (!isYmd(date) || !isTime(start) || !isTime(end) || end <= start) return { overlaps: [] };
@@ -357,7 +395,7 @@ function showBlockReview(form, review, editing) {
       : html`<span>${t('No later opening fits the full block within your study hours that day.')}</span>`}` : '';
 }
 
-function openEventModal(pre = {}) {
+function openEventModal(pre = {}, fromCalendar = false) {
   const editing = pre.id && byId(state.events, pre.id);
   let lastReview;
   function refreshReview(form) {
@@ -376,20 +414,24 @@ function openEventModal(pre = {}) {
   openModal({
     title: editing ? t('Study block') : t('New study block'), cls: 'block-editor',
     body: html`
+      ${fromCalendar ? html`<div class="row small muted">${icon('calendar',16)}<span>From coolyUI Calendar · Review before adding to Orbit.</span></div>` : ''}
       <label class="field"><span>${t('What will you work on?')}</span>
         <select class="select" name="taskId" id="ev-task"><option value="">${t('— Free study (no task) —')}</option>${tasks.map(x => html`<option value="${x.id}" ${x.id === pre.taskId ? raw('selected') : ''}>${x.title}</option>`)}${pre.taskId && !tasks.some(x => x.id === pre.taskId) && byId(state.tasks, pre.taskId) ? html`<option value="${pre.taskId}" selected>${byId(state.tasks, pre.taskId).title}</option>` : ''}</select></label>
       <div class="form-grid">
         <label class="field"><span>${t('Title')}</span><input class="input" name="title" value="${pre.title || ''}" placeholder="${t('e.g. Revise chapter 4')}" ${editing || pre.taskId ? '' : raw('autofocus')}></label>
         <label class="field"><span>${t('Subject')}</span><select class="select" name="subjectId">${subjectOptions(pre.subjectId)}</select></label>
         <label class="field full"><span>${t('Date')}</span><input type="date" class="input" name="date" value="${date}" required></label>
-        <label class="field"><span>${t('Start')}</span><input type="time" class="input" name="start" value="${start}" step="300" required></label>
-        <label class="field"><span>${t('End')}</span><input type="time" class="input" name="end" value="${end}" step="300" required></label>
+        <label class="field"><span>${t('Start')}</span><input type="time" class="input" name="start" value="${start}" step="60" required></label>
+        <label class="field"><span>${t('End')}</span><input type="time" class="input" name="end" value="${end}" step="60" required></label>
       </div>
       <div aria-live="polite"><div class="block-review" data-block-review hidden></div></div>
+      ${editing && /Mac/.test(navigator.platform) && !(navigator.maxTouchPoints > 1) ?
+        html`<div><button type="button" class="btn sm soft" data-cooly-calendar>${icon('calendar', 15)}Open in coolyUI Calendar</button></div>` : ''}
       ${editing ? html`<label class="row" style="cursor:pointer"><span class="switch"><input type="checkbox" name="done" ${editing.done ? raw('checked') : ''}><i></i></span><span>${t('Done')}</span></label>` : ''}`,
     foot: html`${editing ? html`<button type="button" class="btn danger left" data-del>${icon('trash', 15)}${t('Delete')}</button>${byId(state.tasks, editing.taskId) && isOpen(byId(state.tasks, editing.taskId)) ? html`<button type="button" class="btn" data-focus>${icon('play', 13)}${t('Focus')}</button>` : ''}` : ''}<button type="button" class="btn ghost" data-close>${t('Cancel')}</button><button class="btn primary" data-save-block>${editing ? t('Save') : t('Add block')}</button>`,
     onMount: (scrim, entry) => {
       const form = scrim.querySelector('form');
+      form.querySelector('[data-cooly-calendar]')?.addEventListener('click', () => shareCalendarDraft(form));
       const reviewInput = e => {
         if (['date', 'start', 'end'].includes(e.target.name)) refreshReview(form);
       };

@@ -151,6 +151,12 @@ function render() {
   const main = $('main');
   main.dataset.reading = readingContext();
   if (v.after) v.after();
+  if (route.view === 'calendar' && pendingCalendarDraft) {
+    // Wait for onboarding to finish. Consume exactly once, even on rerenders.
+    const draft = pendingCalendarDraft;
+    pendingCalendarDraft = null;
+    openEventModal(draft, true);
+  }
   if (restoreView) {
     restoreView = false;
     const saved = readingPlaces.get(main.dataset.reading);
@@ -241,15 +247,32 @@ function loadReadingPlaces() {
   } catch { /* Start with the default view. */ }
 }
 
+let pendingCalendarDraft = null;
 function parseRoute() {
   const h = location.hash.replace(/^#\/?/, '');
   const [view, ...rest] = h.split('/');
-  const next = { view: VIEWS[view] ? view : 'today', arg: decodeURIComponent(rest.join('/')) };
+  const arg = rest.join('/');
+  const next = { view: Object.hasOwn(VIEWS, view) ? view : 'today', arg: '' };
+  const fromCalendar = view === 'calendar' && (arg === 'cooly' || arg.startsWith('cooly?'));
+  pendingCalendarDraft = null;
+  if (fromCalendar) {
+    // Remove the fragment before rendering or saving any navigation state.
+    history.replaceState(history.state, '', '#/calendar');
+    pendingCalendarDraft = readCalendarDraft(arg.slice('cooly?'.length));
+    if (!pendingCalendarDraft) toast('This Calendar link is invalid. No block was added.', { kind: 'danger' });
+  } else {
+    try { next.arg = decodeURIComponent(arg); } catch { /* Render the base view. */ }
+  }
+  const day = pendingCalendarDraft?.date || (view === 'calendar' && validCalendarDate(next.arg) ? next.arg : '');
   const changed = next.view !== route.view;
-  if (changed || next.arg !== route.arg) {
+  if (changed || next.arg !== route.arg || day) {
     rememberPlace(detailOrigin || capturePlace());
     detailOrigin = null;
     restoreView = true;
+  }
+  if (day) {
+    ui.cal.anchor = day;
+    ui.cal.single = true;
   }
   route = next;
   closeMenu();
