@@ -43,7 +43,7 @@ const Timer = {
     if (opts.taskId === undefined && opts.subjectId === undefined) return;
     const focus = this.isFocus();
     const sameTarget = tm.taskId === opts.taskId && (tm.taskId || tm.subjectId === (opts.subjectId || ''));
-    if (focus && sameTarget && (tm.blockId || '') === (opts.blockId || '')) return;
+    if (focus && sameTarget && (!opts.queued || tm.queued) && (tm.blockId || '') === (opts.blockId || '')) return;
 
     const currentTask = byId(state.tasks, tm.taskId)?.title || subjName(tm.subjectId) || t('Open focus');
     const targetTask = byId(state.tasks, opts.taskId)?.title || subjName(opts.subjectId) || t('Open focus');
@@ -76,6 +76,7 @@ const Timer = {
   recordFocus(s, minutes, at) {
     const tm = s.timer, id = uid();
     s.sessions.push({ id, date: ymd(new Date(at)), at, min: minutes, subjectId: byId(s.tasks, tm.taskId)?.subjectId ?? tm.subjectId ?? '', taskId: tm.taskId || '', blockId: tm.blockId || '', kind: 'focus', rating: 0 });
+    if (tm.queued) creditQueue(s, minutes);
     tm.cycle = (tm.cycle || 0) + 1;
     return id;
   },
@@ -91,7 +92,7 @@ const Timer = {
         if (minutes) this.recordFocus(s, minutes, tm.startedAt || Date.now());
       }
       Object.assign(s.timer, {
-        mode, flow, status: 'running', acc: 0, segStart: Date.now(), startedAt: Date.now(),
+        mode, flow, followQueue:mode!=='focus' && !!tm.followQueue, queued:mode==='focus' && !!opts.queued, status: 'running', acc: 0, segStart: Date.now(), startedAt: Date.now(),
         total: flow ? 0 : (opts.minutes || this.modeMinutes(mode)) * MIN,
         blockId: mode === 'focus' ? linkedFocusBlock(opts)?.id || '' : '',
         taskId: task ? task.id : '', subjectId: opts.subjectId ?? (task ? task.subjectId : tm.subjectId),
@@ -111,15 +112,18 @@ const Timer = {
     commit(s => { s.timer.segStart = Date.now(); s.timer.status = 'running'; }, { noUndo: true });
     this.syncAudio();
   },
-  toggle() { const st = state.timer.status; if (st === 'running') this.pause(); else if (st === 'paused') this.resume(); else this.start({ minutes: state.timer.total / MIN }); },
+  toggle() { const st = state.timer.status; if (st === 'running') this.pause(); else if (st === 'paused') this.resume(); else if (state.timer.followQueue && this.isFocus()) nextInQueue(); else this.start({ minutes: state.timer.total / MIN }); },
   /* discard without logging */
   reset() {
-    commit(s => { Object.assign(s.timer, { status: 'idle', blockId: '', acc: 0, total: 0, segStart: 0 }); }, { noUndo: true });
+    commit(s => {
+      Object.assign(s.timer, {status:'idle', followQueue:!!(s.timer.queued || s.timer.followQueue), queued:false, blockId:'', acc:0, total:0, segStart:0});
+      primeQueue(s);
+    }, {noUndo:true});
     this.syncAudio(); this.paint();
   },
   setMode(mode, flow = false) {
     if (this.active()) return;
-    commit(s => { s.timer.mode = mode; s.timer.flow = mode === 'focus' && flow; s.timer.total = 0; s.timer.acc = 0; }, { noUndo: true });
+    commit(s => { s.timer.mode = mode; s.timer.flow = mode === 'focus' && flow; s.timer.total = 0; s.timer.acc = 0; if (flow) s.timer.followQueue=false; primeQueue(s); }, { noUndo: true });
   },
   /* user ends the session now: keep the minutes that were actually studied */
   finish() {
@@ -136,9 +140,11 @@ const Timer = {
     const task = byId(state.tasks, tm.taskId);
     let next = 'short';
     commit(s => {
+      s.timer.followQueue = !!tm.queued;
       sessionId = this.recordFocus(s, mins, at || tm.startedAt || Date.now());
       next = s.timer.cycle % s.settings.longEvery === 0 ? 'long' : 'short';
-      Object.assign(s.timer, { status: 'idle', blockId: '', acc: 0, total: 0, segStart: 0, mode: auto ? next : 'focus', flow: auto ? false : s.timer.flow });
+      Object.assign(s.timer, { status: 'idle', queued:false, blockId: '', acc: 0, total: 0, segStart: 0, mode: auto ? next : 'focus', flow: auto ? false : s.timer.flow });
+      primeQueue(s);
     }, { noUndo: true });
     saveNow();
     this.syncAudio(); this.paint();
@@ -147,13 +153,28 @@ const Timer = {
     this.notify(t('Focus session complete'), t('{n} min logged. Time for a break.', { n: mins }));
     const goalHit = focusMinOn(todayStr()) >= state.settings.dailyGoal && focusMinOn(todayStr()) - mins < state.settings.dailyGoal;
     if (goalHit) confetti();
-    this.sessionModal(sessionId, mins, task, goalHit);
+    this.sessionModal(sessionId, mins, task, goalHit, auto);
     if (auto && state.settings.autoBreak) this.start({ mode: next });
   },
   endBreak(auto) {
-    commit(s => { Object.assign(s.timer, { status: 'idle', blockId: '', acc: 0, total: 0, segStart: 0, mode: 'focus', flow: false }); }, { noUndo: true });
+    commit(s => {
+      const tm=s.timer;
+      Object.assign(tm,{status:'idle',queued:false,blockId:'',acc:0,total:0,segStart:0,mode:'focus',flow:false});
+      if (tm.followQueue) primeQueue(s);
+      else if (tm.taskId && !s.tasks.some(x=>x.id===tm.taskId && isOpen(x))) tm.taskId='';
+    }, { noUndo:true });
     this.syncAudio(); this.paint();
-    if (auto) { Sound.soft(); this.notify(t('Break is over'), t('Ready for the next round?')); toast(t('Break is over — ready for the next round?'), { action: t('Start focus'), onAction: () => this.requestFocus() }); }
+    if (auto) {
+      Sound.soft(); this.notify(t('Break is over'), t('Ready for the next round?'));
+      toast('Break is over. Ready for the next round?', {
+        action:state.timer.followQueue?'Start next':'Start focus',
+        onAction:()=>{
+          if (this.active()) {go('focus');return;}
+          if (state.timer.followQueue) nextInQueue();
+          else this.requestFocus();
+        }
+      });
+    }
   },
   tick() {
     const tm = state.timer;
@@ -206,10 +227,12 @@ const Timer = {
   notify(title, body) {
     try { if (state.settings.notify && 'Notification' in window && Notification.permission === 'granted' && document.hidden) new Notification(title, { body, icon: 'icons/icon-192.png' }); } catch (e) {}
   },
-  sessionModal(sessionId, mins, task, goalHit) {
+  sessionModal(sessionId, mins, task, goalHit, auto) {
     const session = byId(state.sessions, sessionId);
     const sub = subjectOf(session?.subjectId);
     const block = session && linkedFocusBlock(session);
+    const queued = focusQueue(), head = queued[0];
+    const next = head && byId(state.tasks,head.taskId);
     const entry = openModal({
       title: goalHit ? t('Daily goal reached!') : t('Session complete'), cls: 'narrow',
       body: html`
@@ -220,19 +243,25 @@ const Timer = {
             <div class="small muted">${t('Today')}: ${fmtDur(focusMinOn(todayStr()))} · ${t('goal')} ${fmtDur(state.settings.dailyGoal)}</div>
           </div>
         </div>
+        ${next ? html`<p class="queue-preview">${icon('queue',17)}<span>${head.taskId===task?.id?'Resume':'Next up'} · ${next.title} (${fmtDur(head.minutes)})</span></p>`:''}
         <div class="field"><span>${t('How did it go?')}</span>
           <div class="rate">${[[1, 'Tough'], [2, 'Okay'], [3, 'Great']].map(([v, l]) => html`<label><input type="radio" name="rating" value="${v}"><span>${t(l)}</span></label>`)}</div>
         </div>
         ${block ? html`<label class="row" style="cursor:pointer"><span class="switch"><input type="checkbox" name="blockDone"><i></i></span><span>${t('Mark this block done')}<small class="muted" style="display:block">${focusBlockTime(block)}</small></span></label>` : ''}
         ${task ? html`<label class="row" style="cursor:pointer"><span class="switch"><input type="checkbox" name="done"><i></i></span><span>${t('Mark “{title}” as done', { title: task.title })}</span></label>` : ''}`,
-      foot: html`<button class="btn primary">${t('Save')}</button>`,
-      onSubmit: d => {
+      foot: html`${next && !auto ? html`<button type="submit" class="btn soft" value="next" data-next-queue>Save &amp; continue</button>` : ''}
+        <button type="submit" class="btn primary">${t('Save')}</button>`,
+      onSubmit: (d,form,submitter) => {
         if (!entry.el.isConnected || !byId(state.sessions, sessionId)) return;
         if (d.rating) commit(s => { const x = byId(s.sessions, sessionId); if (x) x.rating = +d.rating; }, { noUndo: true });
         const finishBlock = d.blockDone && block && linkedFocusBlock(session);
         const currentTask = d.done && task && byId(state.tasks, task.id);
         const taskMessage = currentTask && completeTask(currentTask, !finishBlock);
         if (finishBlock) completeFocusBlock(session, taskMessage);
+        if (submitter?.value==='next' && !Timer.active()) {
+          if (focusQueue().length) nextInQueue();
+          else toast('Study queue complete');
+        }
       },
     });
   },

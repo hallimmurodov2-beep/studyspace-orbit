@@ -7,17 +7,17 @@ const PREVIEW = new URLSearchParams(location.search).has('preview');
 const SANDBOX = PREVIEW || /[?&]sandbox\b/.test(location.search);
 const STORE_KEY = PREVIEW ? 'studyspace.orbit.preview' : SANDBOX ? 'studyspace.orbit.sandbox' : 'studyspace.orbit.v1';
 const BACKUP_KEY = PREVIEW ? STORE_KEY + '.backups' : SANDBOX ? 'studyspace.orbit.sandbox.backups' : 'studyspace.orbit.backups';
-const APP_VERSION = '5.0';
+const APP_VERSION = '6.0';
 
 const PALETTE = ['#7b6cff', '#3d8bff', '#16b8c9', '#2fbf71', '#9ccc3c', '#f2b92f', '#ff8a3d', '#ff5d5d', '#ff5c9a', '#c264ff', '#8a94ab', '#b08968'];
-const ACCENTS = { violet: '#7b6cff', blue: '#3d8bff', teal: '#14b8a6', green: '#2fbf71', orange: '#ff8a3d', pink: '#ff5c9a' };
+const ACCENTS = { lagoon:'#0a8c80', violet: '#7b6cff', blue: '#3d8bff', teal: '#14b8a6', green: '#2fbf71', orange: '#ff8a3d', pink: '#ff5c9a' };
 
 function freshState() {
   return {
     v: 2, createdAt: Date.now(), updatedAt: Date.now(),
     profile: { name: '', school: '', grade: '', onboarded: false },
     settings: {
-      theme: 'auto', accent: 'violet',
+      theme: 'auto', accent: 'lagoon',
       focusMin: 25, shortMin: 5, longMin: 15, longEvery: 4, autoBreak: true,
       dailyGoal: 90, windowStart: '15:00', windowEnd: '21:00',
       dayStart: 7, dayEnd: 23,
@@ -71,6 +71,7 @@ function normalizeState(s) {
   for (const d of Object.keys(out.changes)) if (!isYmd(d) || !out.changes[d] || typeof out.changes[d] !== 'object' || !Object.keys(out.changes[d]).length) delete out.changes[d];
   if (typeof normalizeQuizLog === 'function') out.quizLog = normalizeQuizLog(out.quizLog);
   if (typeof normalizeBag === 'function') normalizeBag(out);
+  if (out.timer.followQueue && typeof primeQueue==='function') primeQueue(out);
   return out;
 }
 
@@ -193,6 +194,13 @@ function lessonsOn(date) {
   const ch = state.changes[date], wd = dow(date);
   let list = state.lessons.filter(l => l.day === wd);
   if (ch) list = list.filter(l => ch[l.id] !== '').map(l => (ch[l.id] && ch[l.id] !== l.subjectId && subjectOf(ch[l.id]) ? { ...l, subjectId: ch[l.id], was: l.subjectId } : l));
+  // A room assigned to a dated exam supersedes the regular room only for
+  // that occurrence, after applying any substitutions for the day.
+  const tests = state.exams.filter(e => e.date === date && e.time && e.subjectId);
+  if (tests.length) list = list.map(l => {
+    const exam = tests.find(e => e.subjectId === l.subjectId && e.time === l.start);
+    return exam ? {...l, exam, room: exam.room || l.room} : l;
+  });
   return list.sort((a, b) => a.start.localeCompare(b.start));
 }
 /* one class as it is on a given day (a replaced class carries the replacing subject) */
@@ -276,7 +284,7 @@ function plateBlocks(agenda, now) {
 }
 
 function dueOrPlannedToday(task, today) {
-  return (task.due && task.due <= today) || task.planned === today || task.status === 'doing';
+  return (task.due && task.due <= today) || task.planned === today || (task.status === 'doing' && !(task.planned > today));
 }
 
 function plateTasks(today, blocks) {
@@ -340,6 +348,8 @@ function applyTaskStatus(s, id, done) {
       task.repeat = 'none';
     }
   } else { task.status = 'todo'; task.doneAt = 0; }
+  if (s.timer?.followQueue) primeQueue(s);
+  if (task.sourceNoteId && typeof syncNoteChecks === 'function') syncNoteChecks(s, task);
   return nextDue;
 }
 function toggleTask(id, done) {

@@ -76,6 +76,7 @@ function mergeNotes(base, mine, theirs, theirsNewer) {
       const other = takeB ? a : b;
       const copy = { ...other, id: uid(), title: (other.title || 'Untitled note') + ' (sync copy)' };
       delete copy.focusKey;
+      delete copy.lessonKey;
       copies.push(copy);
     }
     return merged;

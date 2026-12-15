@@ -8,6 +8,16 @@ Orbit saves your planner in your browser. If you connect your student account, t
 Open the site, then use your browser's "Add to Home Screen" / "Install" to keep it like an app. It works offline
 after the first visit.
 
+## Orbit 6.0
+
+- **My day** shows the time left in class, breaks and the next room. An exam with the same subject and start time takes priority for that lesson. Tap a lesson to record homework or open a dated class note.
+- **Day review** brings unfinished work, calendar bookings, today's notes and packing for the next school day together. **Tomorrow** sets a work day and warns about late work. The teacher's deadline stays in place.
+- **Notebook** can turn checklist lines into assignments with due dates. Check an item in either place to finish it in both. Identical checklist lines in one note share a task.
+- **Study queue** lets you order tasks and set individual timers from Today or Focus. End a session early to keep its remaining minutes. Like the active timer, the queue stays on this device.
+- **Exams → Mock test** starts a timed practice paper with weaker topics first. Hand it in to reveal the study notes, then choose which confidence ratings to update. Grades stay unchanged. Unfinished answers stay in this tab where session storage is available. Finish to clear them. Orbit discards drafts more than a day past the timer when you reopen the app.
+- **Settings → Timetable → Build a day** lets you copy a day's periods to other weekdays and check for overlaps before saving. Existing classes and substitutions are preserved.
+- **Harbour** follows the time of day. Choose the illustration from Today and try **Lagoon** in Appearance. Existing colour and scene preferences carry over.
+
 ## Orbit 5.0
 
 - **Today** puts the next lesson or assignment at the top. Start a focus session that fits the time available. Use the picture button to choose Valley, Study desk or a plain background.

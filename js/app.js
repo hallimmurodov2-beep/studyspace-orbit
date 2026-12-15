@@ -123,6 +123,7 @@ function shellHTML(v) {
         <div class="topbar-title">${t(v.title)}</div>
         <button class="searchbtn" data-act="palette" aria-label="Search workspace">${icon('search', 16)}<span>${t('Search or jump to…')}</span><kbd>${/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘K' : 'Ctrl K'}</kbd></button>
         <div class="grow"></div>
+        ${schoolHeader()}
         <a class="topbar-date hide-m" href="#/today" title="Go to Today">${icon('calendar', 17)}${fmtDate(todayStr(), 'long')}</a>
         ${Timer.active() ? html`<button class="btn sm soft ${sidebarHidden ? '' : 'only-m'}" data-act="go" data-to="focus">${icon('timer', 14)}<span data-clock class="num">${Timer.clock()}</span></button>` : ''}
         <button class="btn icon ghost" data-act="toggle-theme" aria-label="${document.documentElement.dataset.theme === 'dark' ? 'Use light theme' : 'Use dark theme'}" title="${t('Toggle theme')}">${icon(document.documentElement.dataset.theme === 'dark' ? 'sun' : 'moon', 17)}</button>
@@ -133,8 +134,8 @@ function shellHTML(v) {
     ${ui.taskOpen && byId(state.tasks, ui.taskOpen) ? taskDrawer(byId(state.tasks, ui.taskOpen)) : ''}
     ${ui.classSheet && !ui.taskOpen ? classSheet() : ''}
     <nav class="tabbar" aria-label="Workspace">
-      ${phoneTabs.map(name => { const n = NAV_VIEWS.find(x => x[0] === name); return html`<a class="tab ${route.view === name ? 'active' : ''}" href="#/${name}" ${route.view === name ? raw('aria-current="page"') : ''}>${icon(n[2], 22)}<span>${t(n[1])}</span></a>`; })}
-      <button class="tab ${phoneTabs.includes(route.view) ? '' : 'active'}" data-act="more-menu" aria-haspopup="menu">${icon('menu', 22)}<span>${t('More')}</span></button>
+      ${phoneTabs.map(name => { const n = NAV_VIEWS.find(x => x[0] === name), active = (route.view==='day' ? 'today' : route.view) === name; return html`<a class="tab ${active ? 'active' : ''}" href="#/${name}" ${active ? raw('aria-current="page"') : ''}>${icon(n[2], 22)}<span>${t(n[1])}</span></a>`; })}
+      <button class="tab ${route.view==='day' || phoneTabs.includes(route.view) ? '' : 'active'}" data-act="more-menu" aria-haspopup="menu">${icon('menu', 22)}<span>${t('More')}</span></button>
     </nav>
   </div>`;
 }
@@ -193,6 +194,7 @@ const readingKey = STORE_KEY + '.reading';
 let detailOrigin = null, detailTrigger = null;
 let restoreView = false;
 function readingContext() {
+  if (route.view === 'day') return 'day/' + route.arg;
   if (route.view === 'bag') return 'bag/' + route.arg;
   if (route.view === 'diary') return 'diary/' + diaryWeek() + (ui.diary.mode === 'homework' ? '/homework/' + (ui.diary.day || 'week') : '');
   if (route.view === 'calendar') return 'calendar/' + (ui.cal.anchor || todayStr()) + (ui.cal.month ? '/month' : ui.cal.single ? '/day' : '');
@@ -285,7 +287,7 @@ function parseRoute() {
   const monthDate = month && next.arg.slice(6);
   const day = pendingCalendarDraft?.date || (view === 'calendar' && validCalendarDate(next.arg) ? next.arg : '');
   const changed = next.view !== route.view;
-  const detailChanged = next.arg !== route.arg && ['subjects','cards','notes','settings','bag'].includes(view);
+  const detailChanged = next.arg !== route.arg && ['subjects','cards','notes','settings','bag','day'].includes(view);
   if (changed || next.arg !== route.arg || day) {
     rememberPlace(detailOrigin || capturePlace());
     detailOrigin = null;
@@ -551,6 +553,10 @@ function paletteIndex(includeRecords) {
   const acts = [
     ['timer', 'Start a focus session', () => Timer.requestFocus()],
     ['sparkles', 'Auto-plan my week', () => { go('calendar'); openAutoPlan(); }],
+    ['bell','School day',()=>go('day/bells')],
+    ['moon','Day review',()=>go('day/review')],
+    ['queue','Study queue',()=>openQueue()],
+    ['school','Build a school day',()=>buildSchoolDay()],
     ['calendar', 'Month view', () => go('calendar/month/' + todayStr())],
     ['link', 'Save study link', () => editResource()],
     ['bag', 'Pack for the next school day', () => go('bag')],
@@ -776,6 +782,7 @@ function boot() {
     state = normalizeState(demoState({ name: 'Sam' }, { theme: state.settings.theme }));
     applySettings();
   }
+  restoreMockDrafts();
   parseRoute();
   Timer.recover();
   if (!PREVIEW) {
@@ -796,6 +803,32 @@ function boot() {
     addEventListener('focus', checkPackInbox);
     addEventListener('storage', e => { if (e.key === PACK_INBOX && e.newValue) checkPackInbox(); });
   }
+  // Keep the countdown accurate across phone sleep, without repainting every
+  // form or interrupting a partially entered assignment each second.
+  let lastMinute = nowMin();
+  const updateBells = () => {
+    if (document.hidden || !state.profile.onboarded) return;
+    const minute = nowMin(), day = todayStr();
+    if (lastMinute!==minute || day!==_lastDay) {
+      lastMinute=minute;
+      if (day!==_lastDay) { _lastDay=day; clearExpiredEduTasks(); requestRender(); return; }
+      if (['day','today','bag'].includes(route.view) && !ui.taskOpen && !ui.classSheet) requestRender();
+      else {
+        const old = $('.day-link');
+        if (old) {
+          const wasFocused = old===document.activeElement;
+          old.outerHTML=String(schoolHeader());
+          if (wasFocused) $('.day-link')?.focus({preventScroll:true});
+        }
+      }
+    }
+    for (const el of $$('[data-school-date][data-bell]')) {
+      const value=bellText(el.dataset.schoolDate,el.dataset.bell);
+      if(el.textContent!==value) el.textContent=value;
+    }
+  };
+  setInterval(updateBells,1000);
+  document.addEventListener('visibilitychange',updateBells);
   setInterval(() => {
     if (document.hidden) return;
     const day = todayStr();

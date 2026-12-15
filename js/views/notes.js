@@ -1,6 +1,6 @@
 'use strict';
 /* Notebook — shared with subject pages, backups and device sync. */
-const notebook = { query: '', subject: '', editing: '', draft: null, focus: '', lastEdit: null };
+const notebook = { openChecks:false, query: '', subject: '', editing: '', draft: null, focus: '', lastEdit: null };
 const noteRoute = id => 'notes/' + encodeURIComponent(id);
 const noteName = note => String(note.title || '').trim() || t('Untitled note');
 const noteOrder = (a, b) => Number(!!b.pinned) - Number(!!a.pinned) || b.updatedAt - a.updatedAt;
@@ -13,41 +13,197 @@ function noteResults() {
   const query = searchText(notebook.query.trim());
   return state.notes.filter(note =>
     (!notebook.subject || note.subjectId === notebook.subject) &&
+    (!notebook.openChecks || openNoteChecks(note)) &&
     (!query || searchText([note.title, note.body, subjName(note.subjectId)].join(' ')).includes(query))
   ).sort(noteOrder);
+}
+// Editing one long note shouldn't rescan the entire library on every keypress.
+const noteCheckCounts = new WeakMap();
+function openNoteChecks(note) {
+  const saved = noteCheckCounts.get(note);
+  if (saved && saved.body === note.body) return saved.count;
+  const count = noteChecklist(note.body).filter(c=>!c.done && c.text).length;
+  noteCheckCounts.set(note,{body:note.body, count});
+  return count;
 }
 function noteSection(label, notes, current) {
   if (!notes.length) return '';
   return html`<section><h2 class="nb-list-heading">${label}<span>${notes.length}</span></h2>
-    ${notes.map(n => html`<a href="#/${noteRoute(n.id)}" class="nb-row" data-key="nb-row-${n.id}" ${n.id === current ? raw('aria-current="page"') : ''}>
+    ${notes.map(n => { const count = openNoteChecks(n); return html`<a href="#/${noteRoute(n.id)}" class="nb-row" style="--c:${n.subjectId ? subjColor(n.subjectId) : 'var(--accent)'}" data-key="nb-row-${n.id}" ${n.id === current ? raw('aria-current="page"') : ''}>
       <div class="spread">${subjectLabel(n.subjectId) || html`<span class="row">${icon('note',14)}General</span>`}<span class="faint">${noteDate(n)}</span></div>
       <b>${noteName(n)}</b>
       <span class="nb-snippet">${String(n.body || '').slice(0, 200).replace(/^[#>*\s-]+|[*`~]|^#{1,3} /gm, '').replace(/\s+/g, ' ').trim() || 'Empty note'}</span>
-    </a>`)}
+      ${count ? html`<span class="nb-check-count">${icon('tasks',14)}${nt(count,'open item','open items')}</span>` : ''}
+    </a>`; })}
   </section>`;
 }
 function noteLibrary(list, current) {
-  const filtering = notebook.query || notebook.subject;
+  const filtering = notebook.query || notebook.subject || notebook.openChecks;
   return html`<aside class="card nb-library" aria-label="Note library">
     <div class="nb-filters">
       <div class="quick">${icon('search',17)}<input type="search" aria-label="Search notes" data-input="note-search" value="${notebook.query}" placeholder="Search notes"></div>
       <select class="select" aria-label="Filter notes by subject" data-change="note-filter">${subjectOptions(notebook.subject, 'All subjects')}</select>
+      ${state.notes.length ? html`<button type="button" class="nb-check-filter" data-act="note-open-items" aria-pressed="${String(notebook.openChecks)}">
+        ${icon('tasks',16)} Open checklists ${notebook.openChecks ? icon('x',14) : ''}
+      </button>` : ''}
     </div>
     <div class="nb-results">
       ${noteSection('Pinned', list.filter(n => n.pinned), current)}
       ${noteSection('Recent', list.filter(n => !n.pinned), current)}
-      ${list.length ? '' : html`<div class="empty"><b>${filtering ? 'No matching notes' : 'No notes yet'}</b>
-        ${filtering ? html`<button class="btn sm soft" data-act="note-reset">Clear filters</button>` : html`<p>New notes appear here as you type.</p>`}</div>`}
+      ${list.length ? '' : html`<div class="empty"><b>${filtering ? notebook.openChecks ? 'No open checklists' : 'No matching notes' : 'No notes yet'}</b>
+        ${filtering ? html`<button class="btn sm soft" data-act="note-reset">Clear filters</button>` : html`<p>Start with a class note or exam review. Write a checklist to turn it into homework.</p>`}</div>`}
     </div>
   </aside>`;
 }
 
-// Attach a real control to each task list item that the Markdown renderer emitted.
-function notePreview(note) {
-  let index = 0;
-  return raw(md(note.body).s.replace(/<li class="todo(?: (done)?)?">/g, (tag, done) =>
-    tag + html`<button class="check sq ${done ? 'done' : ''}" data-act="note-check" data-id="${note.id}" data-index="${index++}" aria-pressed="${String(!!done)}" aria-label="Checklist item ${index}">${icon('check', 13)}</button>`.s));
+// The task stores the source wording, never a fragile line number. Moving a line
+// preserves its link. Changing the wording leaves the original task intact.
+function noteChecklist(body) {
+  const checks = [];
+  let code = false;
+  String(body || '').split('\n').forEach((line, i) => {
+    if (line.trim().startsWith('```')) { code = !code; return; }
+    if (code) return;
+    const match = line.match(/^(\s*[-*]\s+\[)( |x)\]\s+(.*)/i);
+    if (match) checks.push({ line:i, offset:match[1].length, done:match[2] !== ' ', text:match[3].trim() });
+  });
+  return checks;
 }
+function noteCheckBody(body, checks, done) {
+  const lines = body.split('\n');
+  for (const {line,offset} of checks) {
+    const original = lines[line];
+    lines[line] = original.slice(0,offset) + (done ? 'x' : ' ') + original.slice(offset+1);
+  }
+  return lines.join('\n');
+}
+// A single undo restores the note and the assignment together.
+function syncNoteChecks(s, task) {
+  const note = byId(s.notes,task.sourceNoteId);
+  if (!note || !task.sourceNoteText) return;
+  const done = !isOpen(task);
+  const matches = noteChecklist(note.body).filter(c => c.text === task.sourceNoteText && c.done !== done);
+  if (!matches.length) return;
+  note.body = noteCheckBody(note.body,matches,done);
+  note.updatedAt = Date.now();
+}
+function noteFollowups(note) {
+  const checks = noteChecklist(note.body);
+  const linked = state.tasks.filter(x=>x.sourceNoteId === note.id);
+  const links = new Map(linked.map(task=>[task.sourceNoteText, task]));
+  const pending = [...new Set(checks.filter(c=>!c.done && c.text && !links.has(c.text)).map(c=>c.text))];
+  return {checks,linked,links,pending};
+}
+// Follow deliberate checkbox edits in Markdown too. Never infer completion from
+// a removed or renamed line, a code sample or a checkbox being typed from scratch.
+function updateNoteTasks(s, note, before) {
+  const linked = s.tasks.filter(task=>task.sourceNoteId===note.id);
+  if (!linked.length) return;
+  const previous = noteChecklist(before), current = noteChecklist(note.body);
+  for (const task of linked) {
+    const matches = row => row.text === task.sourceNoteText;
+    const old = previous.filter(matches), rows = current.filter(matches);
+    if (!rows.length || rows.length !== old.length) continue;
+    const changed = rows.find((c,i)=>c.done !== old[i].done);
+    if (changed && changed.done === isOpen(task)) applyTaskStatus(s,task.id,changed.done);
+  }
+}
+
+function noteTaskLabel(task) {
+  return isOpen(task) ? task.due ? 'Due '+ relDay(task.due) : 'In Tasks' : 'Completed';
+}
+// Every checklist control corresponds to a list item emitted by the Markdown renderer.
+function notePreview(note, follow) {
+  let index = 0;
+  return raw(md(note.body).s.replace(/<li class="todo(?: (done)?)?">([\s\S]*?)<\/li>/g, (tag,done,content) => {
+    const i = index++, row = follow.checks[i], task = follow.links.get(row?.text);
+    return html`<li class="todo ${done ? 'done' : ''}">
+      <button class="check sq ${done ? 'done' : ''}" data-act="note-check" data-id="${note.id}" data-index="${i}"
+        aria-pressed="${String(!!done)}" aria-label="${row?.text || 'Checklist item '+index}">${icon('check',13)}</button>
+      <span>${raw(content)}</span>${task ? html`<button class="nb-linked-task" data-act="open-task" data-id="${task.id}"
+        aria-label="Open task ${task.title}, ${noteTaskLabel(task)}">${icon('tasks',13)}${noteTaskLabel(task)}${icon('right',12)}</button>` : ''}
+    </li>`.s;
+  }));
+}
+
+ACT['note-tasks'] = el => {
+  const note = byId(state.notes,el.dataset.id);
+  if (!note) return;
+  const {pending,linked} = noteFollowups(note);
+  const today = todayStr(), tomorrow = addDays(today,1);
+  const after = validCalendarDate(note.lessonDate) && note.lessonDate > today ? note.lessonDate : today;
+  const next = nextLessonDate(note.subjectId,after);
+  const presets = [[today,'Today'],[tomorrow,'Tomorrow']];
+  if (next) {
+    if (next === tomorrow) presets.pop();
+    presets.push([next,'Next class · '+fmtDate(next)]);
+  }
+  const source = [note.subjectId, note.projectId, note.body];
+  const existing = due => new Set(state.tasks.filter(x=>x.due===due && x.subjectId===note.subjectId).map(x=>x.title.trim()));
+  openModal({
+    title:pending.length ? 'Plan checklist' : 'Linked tasks', cls:'nb-plan',
+    body:html`<div class="nb-plan-origin">${subjGlyph(note.subjectId)}<div class="grow">
+        <b class="trunc">${noteName(note)}</b><span>${subjName(note.subjectId) || 'No subject'}</span>
+      </div></div>
+      ${pending.length ? html`<label class="field"><span>Due date</span>
+        <input class="input" type="date" name="due" required value="${next || addDays(after,1)}"></label>
+        <div class="nb-plan-dates">${presets.map(([date,label])=>html`<button type="button" class="btn sm" data-date="${date}">${label}</button>`)}</div>
+        <div class="nb-candidates">${pending.map((text,i)=>html`<label>
+          <input type="checkbox" name="item" value="${i}" checked><span>${text}<small hidden>Already scheduled for this date</small></span>
+        </label>`)}</div>
+        <p class="hint">Checking a linked item in either place updates both. Identical lines share one task.</p>` : ''}
+      ${linked.length ? html`<section class="nb-assigned">
+        <h3 class="h3">Already in Tasks</h3>
+        ${linked.map(x=>html`<button type="button" data-open-linked="${x.id}">
+          ${icon('tasks',16)}<span class="grow">${x.title}</span><b>${noteTaskLabel(x)}</b>${icon('right',14)}
+        </button>`)}
+      </section>` : ''}`,
+    foot:html`<span class="left small muted" role="status" data-task-count></span>
+      <button type="button" class="btn ghost" data-close>${pending.length?'Cancel':'Done'}</button>
+      ${pending.length ? html`<button type="submit" class="btn primary">Add tasks</button>` : ''}`,
+    onMount: (root,entry) => {
+      for (const button of $$('[data-open-linked]',root)) button.onclick = () => {
+        closeModal(entry);
+        setUI(u=>{ u.taskOpen = button.dataset.openLinked; });
+      };
+      if (!pending.length) return;
+      const due = $('[name=due]',root);
+      const refresh = () => {
+        const taken = existing(due.value);
+        let count = 0;
+        for (const input of $$('[name=item]',root)) {
+          const duplicate = taken.has(pending[input.value]);
+          input.disabled = duplicate;
+          $('small',input.parentElement).hidden = !duplicate;
+          if (input.checked && !duplicate) count++;
+        }
+        for (const btn of $$('.nb-plan-dates button',root)) btn.setAttribute('aria-pressed',String(due.value===btn.dataset.date));
+        $('[data-task-count]',root).textContent = count + ' selected';
+        $('[type=submit]',root).disabled = !count || !due.value;
+      };
+      for (const btn of $$('.nb-plan-dates button',root)) btn.onclick = () => { due.value = btn.dataset.date; refresh(); };
+      root.addEventListener('change',refresh);
+      refresh();
+    },
+    onSubmit: (data,form) => {
+      const current = byId(state.notes,note.id);
+      if (!current || [current.subjectId,current.projectId,current.body].some((v,i)=>v!==source[i])) {
+        toast('The note changed. Close and reopen the checklist.'); return false;
+      }
+      if (!validCalendarDate(data.due)) { toast('Choose a due date.'); return false; }
+      const available = new Set(noteFollowups(current).pending), taken = existing(data.due);
+      const chosen = $$('[name=item]:checked:enabled',form).map(input => pending[input.value]);
+      if (!chosen.length || chosen.some(item=>!available.has(item) || taken.has(item))) {
+        toast('The task list changed. Close and reopen the checklist.'); return false;
+      }
+      const additions = chosen.map(text=>newTask({ title:text, subjectId:current.subjectId, projectId:current.projectId || '',
+        due:data.due, sourceNoteId:current.id, sourceNoteText:text }));
+      commit(s=>s.tasks.push(...additions));
+      toastUndo(nt(additions.length,'task','tasks')+' added for '+fmtDate(data.due));
+    },
+  });
+};
+
 const noteTemplates = {
   lesson: ['Class notes', '## Main idea\n\n\n## Key points\n- \n\n## Questions\n- \n\n## Follow up\n- [ ] '],
   review: ['Exam review', '## What I remember\n\n\n## Gaps to revisit\n- [ ] \n\n## Practice questions\n1. \n\n## Mistakes to avoid\n- '],
@@ -55,6 +211,7 @@ const noteTemplates = {
 function noteEditor(n) {
   const editing = route.arg === n.id && notebook.editing === n.id, draft = notebook.draft === n;
   const project = byId(state.projects, n.projectId);
+  const follow = noteFollowups(n);
   const words = String(n.body || '').match(/\S+/g)?.length || 0;
   const stateLabel = PREVIEW ? 'Sample note' : !storageOK ? 'Not saved' : draft ? 'Start typing to save' :
     noteSaveStatus && _saveTimer && notebook.lastEdit?.note === n ? 'Saving…' : localSaved ? 'Saved on device' : 'Sample note';
@@ -82,12 +239,15 @@ function noteEditor(n) {
         <div class="nb-format" role="group" aria-label="Insert Markdown">
           ${[['heading','Heading','H'],['bold','Bold','B'],['list','List',icon('list',17)],['check','Checklist',icon('tasks',16)],['pair','Flashcard pair',html`${icon('cards',14)}Q&A`]].map(([key,label,content]) => html`<button type="button" data-act="note-format" data-format="${key}" title="${label}" aria-label="${label}">${content}</button>`)}
         </div>
-        <textarea class="nb-write" data-key="nb-write" aria-label="Note text" data-input="note-field" data-keydown="note-field" data-field="body" data-id="${n.id}" placeholder="Write your notes here. Use ## for a heading or **bold** to mark key ideas.&#10;&#10;Write term :: definition on separate lines to make flashcards.">${n.body}</textarea>`
+        <textarea class="nb-write" data-key="nb-write" aria-label="Note text" data-input="note-field" data-keydown="note-field" data-field="body" data-id="${n.id}" placeholder="Start writing…&#10;&#10;Use the checklist button to plan tasks.&#10;Write term :: definition for flashcards.">${n.body}</textarea>`
         : html`<h2 class="nb-title">${noteName(n)}</h2>
-          <div class="nb-read md" data-key="nb-read" tabindex="0">${n.body ? notePreview(n) : html`<button class="btn soft" data-act="note-edit" data-id="${n.id}">${icon('pen',16)}Start writing</button>`}</div>`}
+          <div class="nb-read md" data-key="nb-read" tabindex="0">${n.body ? notePreview(n,follow) : html`<button class="btn soft" data-act="note-edit" data-id="${n.id}">${icon('pen',16)}Start writing</button>`}</div>`}
     </div>
-    <footer class="nb-footer">
+    <footer class="nb-footer ${follow.pending.length || follow.linked.length ? 'has-checks' : ''}">
       <div class="grow"><span data-save-label>${stateLabel}</span><span class="nb-words">${nt(words,'word','words')}</span></div>
+      ${follow.pending.length || follow.linked.length ? html`<button class="btn soft" data-act="note-tasks" data-id="${n.id}">
+        ${icon('tasks',16)}${follow.pending.length ? 'Plan checklist' : 'Linked tasks'}
+      </button>` : ''}
       <button class="btn soft" data-act="note-cards" data-id="${n.id}" ${draft ? raw('disabled') : ''}>${icon('cards',16)}Make cards</button>
     </footer>
   </article>`;
@@ -141,12 +301,16 @@ function filterNotes(query, subject) {
 }
 ON.input['note-search'] = el => filterNotes(el.value, notebook.subject);
 ON.change['note-filter'] = el => filterNotes(notebook.query, el.value);
-ACT['note-reset'] = () => filterNotes('', '');
-ACT['subject-notes'] = el => filterNotes('', el.dataset.subject);
+ACT['note-open-items'] = () => {
+  notebook.openChecks = !notebook.openChecks;
+  filterNotes(notebook.query,notebook.subject);
+};
+ACT['note-reset'] = () => { notebook.openChecks = false; filterNotes('', ''); };
+ACT['subject-notes'] = el => { notebook.openChecks = false; filterNotes('', el.dataset.subject); };
 ACT['new-note'] = el => {
   const subjectId = el?.dataset?.subject || '';
   const draft = { id: uid(), title: '', subjectId, projectId: '', body: '', pinned: false, updatedAt: Date.now() };
-  Object.assign(notebook, { editing: draft.id, draft, focus: 'title', query: '', subject: '' });
+  Object.assign(notebook, { openChecks:false, editing: draft.id, draft, focus: 'title', query: '', subject: '' });
   go(noteRoute(draft.id));
 };
 ACT['note-edit'] = el => {
@@ -166,7 +330,9 @@ function changeNote(id, changes, field = '', draft = notebook.draft) {
   const grouped = !!field && prev?.note === note && prev.field === field && now - prev.at < 1400 && prev.at === state.updatedAt;
   commit(s => {
     if (note === draft) { s.notes.push(note); if (note === notebook.draft) notebook.draft = null; }
+    const before = note.body;
     Object.assign(note, changes, { updatedAt: now });
+    if (typeof changes.body === 'string' && before !== changes.body) updateNoteTasks(s,note,before);
   }, { noUndo: grouped });
   notebook.lastEdit = { note, field, at: state.updatedAt, saveTimer: _saveTimer };
   clearTimeout(noteSaveStatus);
@@ -187,6 +353,7 @@ window.addEventListener('storage', event => {
   if (incoming?.body === local.body && incoming?.title === local.title) return;
   const copy = { ...local, id: uid(), title: noteName(local) + ' (copy)', updatedAt: Date.now() };
   delete copy.focusKey;
+  delete copy.lessonKey;
   commit(s => s.notes.push(copy), { noUndo: true });
   notebook.lastEdit = null;
   toast(t('This note changed in another tab. Your edits are in a copy.'), {
@@ -205,6 +372,20 @@ ON.keydown['note-field'] = (el, e) => {
     if (_saveTimer) saveNow();
     if (e.key === 'Enter') { ACT['note-preview'](); queueMicrotask(() => $('.nb-read')?.focus()); }
     else if (!PREVIEW && storageOK && byId(state.notes, el.dataset.id)) toast(t('Note saved'));
+  } else if (el.dataset.field === 'body' && e.key === 'Enter' && !e.shiftKey && !e.altKey && el.selectionStart === el.selectionEnd) {
+    const pos = el.selectionStart, before = el.value.slice(0,pos);
+    const line = before.slice(before.lastIndexOf('\n')+1);
+    const item = line.match(/^(\s*[-*] )(?:\[[ xX]\] )?(.*)$/);
+    if (!item || (pos < el.value.length && el.value[pos] !== '\n')) return;
+    if (before.split('\n').filter(text=>text.trim().startsWith('```')).length%2) return;
+    e.preventDefault();
+    const content = item[2].trim();
+    if (!content) el.setSelectionRange(pos-line.length,pos);
+    const next = content ? '\n' + item[1] + (/^\s*[-*] \[[ xX]\] /.test(line) ? '[ ] ' : '') : '';
+    if (!document.execCommand?.(next ? 'insertText' : 'delete',false,next)) {
+      el.setRangeText(next,el.selectionStart,el.selectionEnd,'end');
+      changeNote(el.dataset.id,{body:el.value});
+    }
   } else if (el.dataset.field === 'title' && e.key === 'Enter') {
     e.preventDefault(); $('.nb-write')?.focus();
   }
@@ -216,7 +397,8 @@ function insertNoteMarkup(editor, type) {
   const prefix = { heading:'## ', list:'- ', check:'- [ ] ' }[type];
   const line = start && text[start - 1] !== '\n' ? '\n' : '';
   const before = type === 'bold' ? '**' : line + (prefix || '');
-  const content = selected || { heading:'Heading', list:'Item', check:'Task', pair:'Term', bold:'Text' }[type];
+  const lines = selected && ['check','list'].includes(type) && selected.includes('\n');
+  const content = (lines ? selected.split('\n').map(line=>line.replace(/^\s*[-*]\s+(?:\[[ xX]\]\s+)?/,'')).join('\n'+prefix) : selected) || { heading:'Heading', list:'Item', check:'', pair:'Term', bold:'Text' }[type];
   const after = type === 'bold' ? '**' : type === 'pair' ? ' :: Definition' : '';
   editor.focus();
   const insert = before + content + after;
@@ -249,14 +431,14 @@ ACT['note-pin'] = el => {
 ACT['note-check'] = el => {
   const note = byId(state.notes, el.dataset.id);
   if (!note) return;
-  let code = false, index = 0;
-  const lines = note.body.split('\n').map(line => {
-    if (line.trim().startsWith('```')) code = !code;
-    if (code) return line;
-    return line.replace(/^(\s*[-*]\s+\[)( |x)(\]\s+)/i, (original, start, mark, end) =>
-      index++ === +el.dataset.index ? start + (mark === ' ' ? 'x' : ' ') + end : original);
-  });
-  changeNote(note.id, { body: lines.join('\n') });
+  const {checks,links} = noteFollowups(note);
+  const row = checks[+el.dataset.index];
+  if (!row) return;
+  const task = links.get(row.text);
+  if (task && isOpen(task) === !row.done) {
+    if (isOpen(task)) completeTask(task);
+    else toggleTask(task.id,false);
+  } else changeNote(note.id, { body: noteCheckBody(note.body,[row],!row.done) });
 };
 ACT['note-menu'] = el => {
   const note = byId(state.notes, el.dataset.id);

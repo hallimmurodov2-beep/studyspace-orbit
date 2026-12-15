@@ -346,52 +346,154 @@ ACT['edit-lesson'] = el => {
 };
 
 /* ── class sheet: one class on one day — its homework, and a place to write down the next one ── */
+/* A date and a period identify one occurrence. A substitute needs its own work,
+   even if the school later restores the original lesson. */
+const lessonKey = (lesson, date) => JSON.stringify([date,lesson.id,lesson.subjectId]);
+function lessonNote(lesson, date) {
+  const key = lessonKey(lesson,date);
+  return state.notes.find(n => n.lessonKey === key && n.subjectId === lesson.subjectId);
+}
+ACT['lesson-note'] = el => {
+  const {id,date} = el.dataset;
+  const lesson = lessonsOn(date).find(l=>l.id === id);
+  if (!lesson || !subjectOf(lesson.subjectId)) { toast('This lesson has changed. Reopen the timetable.'); return; }
+  const {subjectId} = lesson, saved = lessonNote(lesson,date);
+  const draft = saved ? null : {
+    id:uid(), lessonKey:lessonKey(lesson,date), lessonDate:date, subjectId, projectId:'', body:'', pinned:false, updatedAt:Date.now(),
+    title:subjName(subjectId) + ' · ' + fmtDate(date) + ' · ' + lesson.start,
+  };
+  const note = saved || draft;
+  ui.classSheet = null;
+  Object.assign(notebook, { editing:note.id, draft, focus:'body', query:'', subject:'', openChecks:false });
+  go(noteRoute(note.id));
+};
+
+// Unfinished entries stay in this tab, including while looking at notes or
+// another class. Drafts do not become tasks, sync or enter backups.
+const classDrafts = new Map();
+function classDraft(key) {
+  if (!classDrafts.has(key)) {
+    let saved;
+    try { if (!PREVIEW) saved = JSON.parse(sessionStorage.getItem(key)); } catch { /* This tab can still keep a draft in memory. */ }
+    classDrafts.set(key, {
+      text: typeof saved?.text === 'string' ? saved.text : '',
+      due: saved?.due === '' || validCalendarDate(saved?.due) ? saved.due : null,
+      literal: !!saved?.literal,
+    });
+  }
+  return classDrafts.get(key);
+}
+function saveClassDraft(key, draft) {
+  if (PREVIEW) return;
+  try {
+    if (draft.text || draft.due != null) sessionStorage.setItem(key, JSON.stringify(draft));
+    else sessionStorage.removeItem(key);
+  } catch { /* Private browsing or full storage. */ }
+}
+function classHomework(draft, next) {
+  const parsed = draft.literal ? {title:draft.text.trim(),est:0,priority:0,repeat:'none'} : parseQuick(draft.text);
+  if (parsed.due && !validCalendarDate(parsed.due)) return {title:draft.text.trim(),est:0,priority:0,repeat:'none',due:draft.due ?? next};
+  return {...parsed, due:draft.due ?? (parsed.due || next)};
+}
+function homeworkPreview(p,draft) {
+  if (!draft.text.trim()) {
+    if (!p.due) return 'No deadline yet. Pick a due date if you know it.';
+    return draft.literal ? 'Your title will be saved exactly as typed.' : 'Type a day or “20m” to set a deadline or estimate.';
+  }
+  if (!p.title) return 'Add a title or switch off detection.';
+  return [p.title, p.due ? 'Due ' + fmtDate(p.due,{weekday:'short',day:'numeric',month:'short'}) : 'No deadline',
+    p.est && fmtDur(p.est), PRIORITY[p.priority], p.repeat !== 'none' && REPEAT_LABEL[p.repeat]].filter(Boolean).join(' · ');
+}
 function openClassSheet(lessonId, date) {
   closeMenu(); setUI(u => { u.classSheet = { lessonId, date: date || todayStr() }; });
-  if (innerWidth > 760) setTimeout(() => { const i = $('.classsheet form.quick input'); if (i) i.focus(); }, 60);
+  queueMicrotask(() => {
+    const body = $('.classsheet .modal-body');
+    if (!body) return;
+    body.scrollTop = 0;
+    if (innerWidth > 760 && !modalStack.length) $('form.quick input',body)?.focus({preventScroll:true});
+  });
 }
 function classSheet() {
   const { lessonId, date } = ui.classSheet;
-  const l = lessonAt(lessonId, date), s = l && subjectOf(l.subjectId);
-  if (!l) return '';
+  const classes = lessonsOn(date), index = classes.findIndex(l=>l.id === lessonId);
+  const l = classes[index], s = l && subjectOf(l.subjectId);
+  if (!l) return html`<div class="scrim" data-act="close-class"><div class="modal narrow classsheet" role="dialog" aria-label="Class unavailable" aria-modal="true">
+    <div class="modal-head"><h2 class="h2">Timetable changed</h2><button class="btn icon ghost" aria-label="Close" data-act="close-class-x">${icon('x')}</button></div>
+    <div class="modal-body">There’s no longer a class at this time.</div></div></div>`;
   const changed = (state.changes[date] || {})[l.id] != null;
   const next = nextLessonDate(l.subjectId, date);
-  const latest = state.notes.filter(n => n.subjectId === l.subjectId).sort((a,b) => b.updatedAt - a.updatedAt)[0];
-  const dueHere = sortTasks(state.tasks.filter(x => x.subjectId === l.subjectId && x.due === date));
-  const dueNext = next ? sortTasks(state.tasks.filter(x => x.subjectId === l.subjectId && x.due === next)) : [];
-  const grades = state.grades.filter(g => g.subjectId === l.subjectId).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 5);
-  const tr = currentTerm(), avg = tr ? subjectAverage(l.subjectId, tr) : null;
+  const key = STORE_KEY + '.hw.' + state.createdAt + '.' + lessonKey(l,date);
+  const draft = classDraft(key), preview = classHomework(draft,next);
+  const note = lessonNote(l,date);
+  const latest = state.notes.filter(n => n.subjectId === l.subjectId && n !== note).sort((a,b) => b.updatedAt - a.updatedAt)[0];
+  const tasks = sortTasks(state.tasks.filter(x=>x.subjectId === l.subjectId));
+  const dueHere = tasks.filter(x=>x.due === date);
+  const assigned = tasks.filter(x=>x.assignedOn === date && x.assignedLessonId === l.id && x.due !== date);
+  const dueNext = next ? tasks.filter(x=>x.due === next && !assigned.includes(x)) : [];
+  const grades = state.grades.filter(g => g.subjectId === l.subjectId).sort((a,b) => b.date.localeCompare(a.date)).slice(0,5);
+  const tr = currentTerm(), avg = tr ? subjectAverage(l.subjectId,tr) : null;
+  const homework = (label, list) => list.length ? html`<section class="lesson-work">
+    <h3>${label}</h3><div class="tasklist">${list.map(x=>taskRow(x,{noSubject:true}))}</div></section>` : '';
+  const step = (lesson,back) => {
+    const label = (back ? 'Previous' : 'Next') + ' lesson' + (lesson ? ' · ' + subjName(lesson.subjectId) + ' ' + lesson.start : '');
+    return html`<button type="button" class="btn icon sm" data-act="open-class" data-id="${lesson?.id}" data-date="${date}" aria-label="${label}" title="${label}" ${lesson ? '' : raw('disabled')}>${icon(back ? 'left' : 'right',16)}</button>`;
+  };
   return html`<div class="scrim" data-act="close-class" data-key="class-sheet">
-    <div class="modal classsheet" role="dialog" aria-label="Class details" aria-modal="true" style="--c:${s ? s.color : 'var(--accent)'}">
+    <div class="modal classsheet" role="dialog" aria-label="Class details" aria-modal="true" style="--c:${s?.color || 'var(--accent)'}">
       <div class="modal-head">
-        <div class="row" style="gap:12px;min-width:0">${subjGlyph(l.subjectId)}<div style="min-width:0"><h2 class="h2 trunc">${s ? s.name : t('Class')}</h2><div class="small muted">${relDay(date)} · <span class="num">${l.start}–${l.end}</span>${l.room ? ` · ${t('Room {r}', { r: l.room })}` : ''}${s && s.teacher ? ` · ${s.teacher}` : ''}${l.was ? html` · <span class="swap-note">${t('instead of {name}', { name: subjName(l.was) })}</span>` : ''}</div></div></div>
-        <button type="button" class="btn ghost icon sm" data-act="close-class-x" aria-label="${t('Close')}">${icon('x', 16)}</button>
-      </div>
-      <div class="modal-body">
-        <div>
-          <div class="eyebrow" style="margin-bottom:6px">${t('Homework for this class')}</div>
-          ${dueHere.length ? html`<div class="tasklist">${dueHere.map(x => taskRow(x, { noSubject: true }))}</div>` : html`<div class="small muted">${t('Nothing was due for this class.')}</div>`}
-        </div>
-        <div>
-          <div class="eyebrow" style="margin-bottom:6px">${next ? t('For the next class · {day}', { day: relDay(next) }) : t('New homework')}</div>
-          ${dueNext.length ? html`<div class="tasklist" style="margin-bottom:8px">${dueNext.map(x => taskRow(x, { noSubject: true }))}</div>` : ''}
-          <form class="quick" data-submit="class-hw" data-subject="${l.subjectId}" data-due="${next}">${icon('plus', 17)}<input name="q" autocomplete="off" placeholder="${t('What did the teacher set? e.g. “p. 54 ex. 3–7”')}" autofocus></form>
-          ${next ? html`<div class="hint" style="margin-top:6px">${t('It will be due {day}, the next {subject} class. Add a date or “45m” to change it.', { day: fmtDate(next, 'long'), subject: s ? s.name : '' })}</div>` : ''}
-        </div>
-        <section class="lesson-notes">
-          <div class="spread">
-            <h3 class="h3">Class notes</h3>
-            <button class="btn sm soft" type="button" data-act="new-note" data-subject="${l.subjectId}">${icon('pen',15)}New note</button>
+        <div class="lesson-title">
+          ${subjGlyph(l.subjectId,'lg')}
+          <div class="grow">
+            <h2 class="h2 trunc" title="${s?.name}">${s?.name || 'Class'}</h2>
+            <div class="small muted">${l.start}–${l.end}${l.room ? ' · Room ' + l.room : ''}${s?.teacher ? ' · ' + s.teacher : ''}</div>
+            ${l.was ? html`<div class="small swap-note">${icon('swap',13)} Replaces ${subjName(l.was)}</div>` : ''}
           </div>
-          ${latest ? html`<a class="shelf-note" href="#/notes/${encodeURIComponent(latest.id)}">${icon('note',16)}<span class="grow trunc">${latest.title || 'Untitled note'}</span>${icon('right',16)}</a>` : ''}
+          <button type="button" class="btn ghost icon sm" data-act="close-class-x" aria-label="Close">${icon('x',17)}</button>
+        </div>
+        <div class="lesson-strip">
+          <span class="grow">${fmtDate(date,{weekday:'short',day:'numeric',month:'short'})}</span>
+          ${classes.length>1 ? html`${step(classes[index-1],true)}<span aria-live="polite">Class ${index+1} of ${classes.length}</span>${step(classes[index+1],false)}` : ''}
+        </div>
+      </div>
+      <div class="modal-body" data-key="work-${key}">
+        <section class="lesson-capture">
+          <div class="spread">
+            <h3>New homework</h3>
+            <label class="lesson-auto"><input type="checkbox" data-change="class-auto" ${draft.literal ? '' : raw('checked')}>Detect details</label>
+          </div>
+          <form class="quick" data-submit="class-hw" data-key="${key}" data-subject="${l.subjectId}" data-due="${next}" data-lesson="${l.id}" data-date="${date}">
+            <input name="q" autocomplete="off" placeholder="e.g. Page 54, ex. 3–7" value="${draft.text}" data-input="class-text" aria-label="Homework title" enterkeyhint="done" required>
+            <button class="btn sm primary" type="submit">${icon('plus',16)}Add</button>
+          </form>
+          <div class="lesson-due">
+            <label>Due <input type="date" class="input" name="due" aria-label="Homework deadline" data-change="class-due" max="9999-12-31" value="${preview.due}"></label>
+            ${next ? html`<button class="btn sm" data-act="class-next" aria-pressed="${String(preview.due===next)}" title="${fmtDate(next,'long')}">Next class</button>` : ''}
+          </div>
+          <div class="lesson-feedback" role="status">${homeworkPreview(preview,draft)}</div>
         </section>
-        ${subjectLinks(l.subjectId, 2)}
-        ${grades.length ? html`<div><div class="spread" style="margin-bottom:6px"><div class="eyebrow">${t('Recent grades')}</div>${avg != null ? html`<span class="small muted">${t(tr.name)}: <b class="num" style="color:var(--text)">${fmtGrade(avg)}</b></span>` : ''}</div><div class="row wrap" style="gap:6px">${grades.map(recordedGradeBadge)}</div></div>` : ''}
+        ${homework('Set in this class',assigned)}
+        ${homework('Due this class',dueHere)}
+        <section class="lesson-library">
+          <div class="spread"><h3>Class notes</h3>
+            <button class="btn sm ghost" type="button" data-act="new-note" data-subject="${l.subjectId}">${icon('plus',15)}Blank note</button>
+          </div>
+          <button class="lesson-page" data-act="lesson-note" data-id="${l.id}" data-date="${date}">
+            ${icon('pen',18)}<span class="grow trunc">${note ? noteName(note) : 'Start lesson note · ' + fmtDate(date)}</span>${icon('right',16)}
+          </button>
+          ${latest ? html`<a class="lesson-recent" href="#/notes/${encodeURIComponent(latest.id)}">${icon('note',16)}<span class="grow trunc">${noteName(latest)}</span>${icon('right',16)}</a>` : ''}
+        </section>
+        ${next ? homework('Due next class · ' + fmtDate(next),dueNext) : ''}
+        <section class="lesson-materials"><div class="spread"><h3>Study links</h3>
+          <button type="button" data-act="edit-resource" data-subject="${l.subjectId}" class="btn sm ghost">${icon('link',15)}Save link</button></div>
+          ${subjectLinks(l.subjectId,3)}
+        </section>
+        ${grades.length ? html`<details class="lesson-grades"><summary>Recent grades</summary>
+          <div class="row wrap">${grades.map(recordedGradeBadge)}${avg != null ? html`<span class="small muted">${tr.name} · ${fmtGrade(avg)}</span>` : ''}</div></details>` : ''}
       </div>
       <div class="modal-foot">
-        <button type="button" class="btn ghost left" data-act="class-change" data-id="${l.id}" data-date="${date}">${icon('swap', 15)}<span>${changed ? t('Changed') : t('This day')}</span></button>
-        <button type="button" class="btn" data-act="class-grade" data-subject="${l.subjectId}" data-date="${date}">${icon('star', 15)}${t('Add grade')}</button>
-        <button type="button" class="btn" data-act="go" data-to="subjects/${l.subjectId}">${icon('book', 15)}<span class="hide-m">${t('Subject')}</span></button>
+        <button type="button" class="btn ghost left" data-act="class-change" data-id="${l.id}" data-date="${date}">${icon('swap',15)}${changed ? 'Changed' : 'This day'}</button>
+        <button type="button" class="btn" data-act="class-grade" data-subject="${l.subjectId}" data-date="${date}">${icon('star',15)}Add grade</button>
+        <button type="button" class="btn" data-act="go" data-to="subjects/${l.subjectId}" aria-label="Open subject">${icon('book',15)}<span class="hide-m">Subject</span></button>
       </div>
     </div>
   </div>`;
@@ -426,13 +528,42 @@ function openReplaceClass(lessonId, date) {
 }
 ACT['class-edit'] = el => { const l = byId(state.lessons, el.dataset.id); ui.classSheet = null; requestRender(); if (l) openLessonModal(l); };
 ACT['class-grade'] = el => { ui.classSheet = null; requestRender(); openGradeModal(null, { subjectId: el.dataset.subject, date: el.dataset.date <= todayStr() ? el.dataset.date : todayStr() }); };
-ON.submit['class-hw'] = (form, e) => {
+function updateHomework(control, changes) {
+  const section = control.closest('.lesson-capture'), form = $('form', section);
+  const draft = Object.assign(classDraft(form.dataset.key), changes);
+  saveClassDraft(form.dataset.key, draft);
+  const p = classHomework(draft, form.dataset.due);
+  form.elements.q.setCustomValidity('');
+  $('[name=due]', section).value = p.due;
+  $('[data-act=class-next]',section)?.setAttribute('aria-pressed',String(p.due===form.dataset.due));
+  $('.lesson-feedback',section).textContent = homeworkPreview(p,draft);
+}
+ON.input['class-text'] = input => updateHomework(input,{text:input.value});
+ON.change['class-auto'] = input => updateHomework(input,{literal:!input.checked});
+ON.change['class-due'] = input => {
+  if (input.validity.valid) updateHomework(input,{due:input.value});
+};
+ACT['class-next'] = button => {
+  const form = $('form',button.closest('.lesson-capture'));
+  updateHomework(button,{due:form.dataset.due});
+};
+ON.submit['class-hw'] = (form,e) => {
   e.preventDefault();
-  const inp = form.querySelector('input'), p = parseQuick(inp.value);
-  if (!p.title) return;
-  commit(s => { s.tasks.push(newTask({ title: p.title, subjectId: form.dataset.subject, due: p.due || form.dataset.due || '', est: p.est, priority: p.priority, repeat: p.repeat })); });
-  inp.value = '';
-  toast(t('Homework added'));
+  const {key,lesson,date,subject} = form.dataset, input = form.elements.q;
+  const actual = lessonsOn(date).find(l => l.id===lesson);
+  if (actual?.subjectId !== subject) { requestRender(); toast('This lesson has changed. Check the subject.'); return; }
+  const due = $('[name=due]',form.closest('.lesson-capture'));
+  if (!due.reportValidity()) return;
+  const draft = classDraft(key), next = nextLessonDate(subject,date);
+  const p = classHomework({...draft,text:input.value},next);
+  input.setCustomValidity(p.title ? '' : 'Enter a homework title or switch off detection.');
+  if (!form.reportValidity()) return;
+  if (p.due !== due.value) { requestRender(); toast('The due date changed. Review it before adding.'); return; }
+  commit(s => s.tasks.push(newTask({...p, subjectId:subject, assignedOn:date, assignedLessonId:lesson})));
+  input.value = '';
+  updateHomework(input,{text:'', due:null});
+  input.focus({preventScroll:true});
+  toastUndo(p.due ? 'Homework added for ' + fmtDate(p.due) : 'Homework added without a deadline');
 };
 let _calSuppress = false;
 ACT['cal-tap'] = (el, e) => {

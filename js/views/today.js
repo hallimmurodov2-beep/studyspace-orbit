@@ -134,7 +134,7 @@ function upNext(slot, session) {
         <h2 class="upnext-title">What’s on your list?</h2>
         <p class="session-meta">Add an assignment or set up your class schedule.</p>
         <div class="session-actions"><button class="btn primary" data-act="today-add-task">${icon('plus',16)}Add a task</button>
-        <a class="btn soft" href="#/settings/timetable">Timetable</a></div>
+        <button class="btn soft" data-act="build-day">Build timetable</button></div>
       </div>`;
     const nearest = upcomingExams()[0];
     const until = nearest && diffDays(nearest.date, todayStr());
@@ -324,8 +324,8 @@ ACT['day-task'] = el => openQuickAdd('', { due: el.dataset.date });
 ACT['day-block'] = el => openEventModal({ date: el.dataset.date });
 ACT['jump-exam'] = el => showExam(el.dataset.id);
 
-const scenes = { valley:'Valley', desk:'Study desk', quiet:'Quiet' };
-function currentScene() { return Object.hasOwn(scenes, state.settings.scene) ? state.settings.scene : 'valley'; }
+const scenes = { harbour:'Harbour', valley:'Valley', desk:'Study desk', quiet:'Quiet' };
+function currentScene() { return Object.hasOwn(scenes, state.settings.scene) ? state.settings.scene : 'harbour'; }
 function chooseScene() {
   openModal({
     title:'Today’s backdrop',
@@ -333,7 +333,7 @@ function chooseScene() {
       <button type="button" data-scene-choice="${key}" aria-pressed="${String(currentScene()===key)}">
         <span class="scene-sample"></span><b>${label}</b>${icon('check',15)}
       </button>`)}</div>
-      <p class="hint">Valley and Study desk change with the time of day. Quiet keeps a plain background.</p>`,
+      <p class="hint">Harbour, Valley and Study desk change with the time of day. Quiet keeps a plain background.</p>`,
     onMount: (root,entry) => {
       root.querySelectorAll('[data-scene-choice]').forEach(b => b.onclick = () => {
         commit(s=>{ s.settings.scene = b.dataset.sceneChoice; },{noUndo:true});
@@ -386,45 +386,60 @@ VIEWS.today = {
     const overdue = tasks.filter(isOverdue).length;
     const parts = [nLessons && nt(nLessons, 'class left', 'classes left'), tasks.length && nt(tasks.length, 'task', 'tasks'), overdue && overdue + ' overdue'].filter(Boolean);
     const unplanned = filterTasks('unscheduled').length;
-    const nextSession = upNext(slot,session);
+    const timetable = schoolClock(today,slot.now);
+    const lesson = schoolSpotlight(timetable,slot);
+    const nextSession = lesson || upNext(slot,session);
+    const review = timetable.phase==='after' || (!timetable.next && !timetable.current && slot.now>=900);
+    const firstRun = !state.lessons.length && !state.tasks.length && !state.exams.length;
+    const page = review ? 'day/review' : 'day/bells';
     const off = dayOff(today);
 
     return html`
     <div class="page-head today-head">
       <div>
-        <div class="only-m today-date">${fmtDate(today, 'long')}</div>
+        <div class="today-date">${fmtDate(today, 'long')}${st?html`<span class="mobile-streak">${icon('flame',14)}${st}-day streak</span>`:''}</div>
         <h1 class="h1">${greeting()}</h1>
         <div class="sub">${off ? html`<span class="chip warn off-chip">${icon('sun', 12)}${t('No school today')}${off.name ? ` · ${off.name}` : ''}</span> ` : ''}${parts.length ? parts.join('  ·  ') : off ? '' : t('You’re all caught up for today.')}</div>
       </div>
       <div class="row">
         ${st ? html`<span class="chip streak" title="${t('Days in a row with study activity')}">${icon('flame', 14)}${st}-day streak</span>` : ''}
-        <button class="btn" data-act="plan-day">${icon('sparkles', 16)}${t('Plan my week')}</button>
+        <button class="btn" data-act="plan-day" title="Plan my week" aria-label="Plan my week">${icon('sparkles', 16)}${t('Plan my week')}</button>
       </div>
     </div>
 
     ${fileBackupBanner()}
-    <div class="day-stage" data-scene="${currentScene()}">
-        <section class="card orbit-card today-brief ${slot.now >= 360 && slot.now < 1080 ? 'daylight' : ''}" aria-label="${slot.cur?.kind === 'lesson' ? 'Current class' : 'Next study session'}">
+    <div class="day-stage" data-scene="${currentScene()}" data-phase="${slot.now<360 || slot.now>=1200 ? 'night' : slot.now>=1020 ? 'dusk' : 'day'}">
+        <section class="card orbit-card today-brief ${slot.now >= 360 && slot.now < 1080 ? 'daylight' : ''}" aria-label="${lesson?'School schedule':'Next study session'}">
           <button type="button" data-act="choose-scene" class="change-scene" aria-label="Change backdrop" title="Change backdrop">${icon('landscape',18)}</button>
           ${nextSession || html`<div class="upnext stack class-brief">${nowPanel(agenda, slot)}</div>`}
         </section>
     </div>
     <div class="jump-row">
-          <button data-act="new-note" data-subject="${slot.cur?.subjectId || ''}">${icon('pen',16)}${slot.cur?.kind === 'lesson' ? 'Class note' : 'New note'}</button>
+          ${slot.cur?.kind==='lesson' ? html`<button data-act="new-grade" data-subject="${slot.cur.subjectId}">${icon('star',16)}Add grade</button>` :
+            html`<button data-act="new-note" data-subject="${slot.cur?.subjectId || ''}">${icon('pen',16)}New note</button>`}
           <button data-act="today-schedule">${icon('calendar',16)}Schedule</button>
           ${state.cards.length ? html`<button data-act="quiz-start">${icon('zap',16)}Quiz</button>`
             : html`<button data-act="new-card">${icon('cards',16)}New card</button>`}
-          <button data-act="go" data-to="bag">${icon('bag',18)}School bag</button>
+          <button data-act="go" data-to="bag">${icon('bag',18)}<span>School bag</span></button>
           <button class="hide-m" data-act="go" data-to="calendar/month/${today}">${icon('calendar',17)}Month view</button>
+          <button class="day-open" data-act="go" data-to="${page}" aria-label="${review?'Day review':'School day'}">${icon(review?'moon':'bell',17)}${review?'Day review':'School day'}</button>
     </div>
     <div class="today-grid">
       <div class="col day-main">
-        ${slot.next && !slot.cur && !slot.tooShort ? html`<button class="next-mobile" data-act="${slot.next.kind === 'lesson' ? 'open-class' : 'edit-event'}" data-date="${today}" data-id="${slot.next.id}">
+        ${queueBanner()}
+        ${slot.next && !slot.cur && !slot.tooShort && !lesson ? html`<button class="next-mobile" data-act="${slot.next.kind === 'lesson' ? 'open-class' : 'edit-event'}" data-date="${today}" data-id="${slot.next.id}">
           ${icon('clock',17)}<span class="grow trunc"><b>${slot.next.start}</b> · ${slot.next.title}${slot.next.room ? ' · Room ' + slot.next.room : ''}</span>${icon('right',16)}
         </button>` : ''}
+        ${firstRun ? html`<section class="card pad first-week">
+           <h2 class="h2">Set up your first school day</h2>
+           <p class="small muted">Choose each period from your subjects, or paste a timetable for the week.</p>
+           <div class="row wrap"><button class="btn soft" data-act="build-day">${icon('school',16)}Build a day</button>
+           <button class="btn" data-act="paste-timetable">${icon('list',16)}Paste week</button></div>
+         </section>` : ''}
         <section class="card pad home-work">
           <div class="card-head">
             <h2 class="h2">Today’s tasks <span class="work-count">${tasks.length}</span></h2>
+            ${tasks.length ? html`<button class="btn sm soft today-queue" data-act="edit-queue" aria-label="Study queue">${icon('queue',16)}${focusQueue().length?'Edit queue':'Study queue'}</button>`:''}
             <a class="btn sm ghost" href="#/tasks/today">View all${icon('arrow', 14)}</a>
           </div>
           ${tasks.length || doneToday.length ? html`<div class="work-meter" role="progressbar" aria-label="Today's tasks completed" aria-valuenow="${doneToday.length}" aria-valuemax="${Math.max(1,tasks.length + doneToday.length)}"><i style="width:${Math.round(100*doneToday.length/Math.max(1, tasks.length+doneToday.length))}%"></i></div>` : ''}
@@ -436,7 +451,8 @@ VIEWS.today = {
           <form class="quick inline" data-submit="inline-add" data-due="${today}" style="margin-top:12px">${icon('plus', 17)}<input name="q" aria-label="Add a task for today" autocomplete="off" placeholder="${t('Add a task for today…')}"><button class="btn icon sm primary" aria-label="Save task">${icon('arrow', 16)}</button></form>
         </section>
 
-        ${bagPreview()}
+        ${review ? html`<a class="evening-link" href="#/day/review">${icon('moon',22)}
+          <span class="grow"><b>Get ready for tomorrow</b><small>Review unfinished work, notes and packing</small></span>${icon('right',17)}</a>`:bagPreview()}
         ${unplanned ? html`<a class="arrange-work" href="#/tasks/unscheduled">${icon('inbox',18)}<span class="grow">${nt(unplanned,'task without a plan','tasks without a plan')}</span>Choose dates ${icon('right',15)}</a>` : ''}
         ${exams.length ? html`<section class="card pad">
           <div class="card-head"><h2 class="h2">${t('Exams ahead')}</h2><a class="btn sm ghost" href="#/exams">${t('All')}${icon('right', 14)}</a></div>

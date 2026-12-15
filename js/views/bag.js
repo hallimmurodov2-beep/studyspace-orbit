@@ -20,7 +20,7 @@ function normalizeBag(data) {
 }
 function schoolBagDate(today = todayStr(), now = nowMin()) {
   if (lessonsOn(today).some(l => toMin(l.end) > now)) return today;
-  const exam = state.exams.filter(e=>e.date > today || (e.date === today && (!e.time || toMin(e.time) >= now)))
+  const exam = state.exams.filter(e=>e.date > today || (e.date === today && now<1440 && (!e.time || toMin(e.time) >= now)))
     .map(e=>e.date).sort()[0];
   const next = nextSchoolDay(today);
   return (exam && (!next || exam < next) ? exam : next) || addDays(today,1);

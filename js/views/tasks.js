@@ -234,21 +234,23 @@ ACT['task-pick-all'] = () => setUI(u => {
 /* Recheck the records before writing, in case a sync, Undo or another tab
    changed the selection while the dialog was open. Keep one Undo per batch. */
 function taskEditSet(el) {
-  const ids = el.dataset.id ? new Set([el.dataset.id]) : ui.tasks.selected;
-  const tasks = filterTasks(ui.tasks.filter).filter(task => isOpen(task) && ids?.has(task.id));
+  const single = el.dataset.id, view = route.view, arg = route.arg;
+  const ids = single ? new Set([single]) : ui.tasks.selected;
+  const records = () => (single ? openTasks() : filterTasks(ui.tasks.filter)).filter(task=>isOpen(task) && ids?.has(task.id));
+  const tasks = records();
   if (!tasks.length) return null;
   const snapshot = JSON.stringify(tasks);
   return {
     tasks,
     apply(change, message) {
-      const live = filterTasks(ui.tasks.filter).filter(task => isOpen(task) && ids.has(task.id));
-      if (route.view !== 'tasks' || JSON.stringify(live) !== snapshot) {
+      const live = records();
+      if (route.view !== view || route.arg !== arg || (!single && view!=='tasks') || JSON.stringify(live) !== snapshot) {
         toast('Your task list changed. Review it and try again.');
         requestRender();
         return;
       }
       commit(s => { for (const task of live) change(task, s); });
-      clearTaskSelection();
+      if (view==='tasks') clearTaskSelection();
       const snap = undoStack.at(-1);
       toast(message, {action: t('Undo'), onAction: () => {
         if (undoStack.at(-1) === snap) undo();
@@ -478,6 +480,7 @@ function drawerStudyBlocks(task, blocks, today) {
 }
 function taskDrawer(task) {
   const logged = taskLogged(task.id);
+  const origin = task.sourceNoteId && byId(state.notes,task.sourceNoteId);
   const nextDue = isOpen(task) && nextRepeatDate(task.due, task.repeat, task.repeatMonthDay);
   const today = todayStr();
   const blocks = isOpen(task) ? state.events.filter(b => b.taskId === task.id && !b.done && b.date >= today)
@@ -505,6 +508,12 @@ function taskDrawer(task) {
         ${[[t('Today'), today], [t('Tomorrow'), addDays(today, 1)], ...(nextLessonDate(task.subjectId) ? [[t('Next class'), nextLessonDate(task.subjectId)]] : []), [t('Next week'), addDays(weekStart(today), 7)], [t('No date'), '']].map(([l, v]) => html`<button class="chip ${task.due === v ? 'on' : ''}" data-act="task-set" aria-pressed="${String(task.due === v)}" data-f="due" data-v="${v}">${l}</button>`)}
       </div>
       <label class="field"><span>${t('Notes & instructions')}</span><textarea class="input drawer-notes" rows="2" data-change="task-field" data-f="notes" placeholder="${t('Details, links, page numbers…')}">${task.notes}</textarea></label>
+      ${isOpen(task) ? html`<button class="source-note" data-act="edit-queue" data-id="${task.id}">
+        ${icon('queue',17)}<span class="grow">${focusQueue().some(x=>x.taskId===task.id)?'Edit study queue':'Add to study queue'}</span>${icon('right',15)}
+      </button>`:''}
+      ${origin ? html`<button type="button" class="source-note" data-act="source-note" data-id="${origin.id}">
+        ${icon('note',17)}<span class="grow trunc">From ${noteName(origin)}</span>${icon('right',15)}
+      </button>` : ''}
       ${subjectLinks(task.subjectId, 2)}
       <div class="field"><span>${t('Steps')}${task.steps.length ? ` · ${task.steps.filter(s => s.done).length}/${task.steps.length}` : ''}</span>
         <div>
@@ -553,6 +562,11 @@ ACT['open-task'] = (el, e) => { if (e.target.closest('input,textarea,select')) r
 function finishTaskEdit() {
   if (ui.taskOpen && document.activeElement?.closest('#drawer [data-change]')) document.activeElement.blur();
 }
+ACT['source-note'] = el => {
+  ACT['close-task']();
+  ui.classSheet = null;
+  go('notes/' + encodeURIComponent(el.dataset.id));
+};
 ACT['close-task'] = () => {
   finishTaskEdit();
   setUI(u => { u.taskOpen = ''; });
@@ -589,7 +603,7 @@ ACT['task-layout'] = el => setUI(u => { u.tasks.layout = el.dataset.l; });
 ACT['task-set'] = el => {
   const f = el.dataset.f; let v = el.dataset.v;
   if (f === 'priority') v = +v;
-  if (f === 'status') { const task = byId(state.tasks, ui.taskOpen); if (v === 'done' && task.status !== 'done') { completeTask(task); return; } if (v !== 'done' && task.status === 'done') { commit(s => { const x = byId(s.tasks, task.id); x.status = v; x.doneAt = 0; }); return; } }
+  if (f === 'status') { const task = byId(state.tasks, ui.taskOpen); if (v === 'done' && task.status !== 'done') { completeTask(task); return; } if (v !== 'done' && task.status === 'done') { commit(s => { const x = byId(s.tasks, task.id); applyTaskStatus(s,x.id,false); x.status = v; }); return; } }
   mutTask(task => setTaskField(task, f, v));
 };
 ON.change['task-field'] = el => {
@@ -620,7 +634,7 @@ ACT['del-task'] = el => {
 ACT['task-menu'] = el => {
   const task = byId(state.tasks, el.dataset.id); if (!task) return;
   openMenu(el, [
-    { icon: 'layers', label: t('Duplicate'), fn: () => { const copy = newTask({ ...task, id: uid(), title: task.title + ' ' + t('(copy)'), status: 'todo', doneAt: 0, createdAt: Date.now(), steps: task.steps.map(s => ({ ...s, id: uid(), done: false })) }); commit(s => { s.tasks.push(copy); }); ui.taskOpen = copy.id; } },
+    { icon: 'layers', label: t('Duplicate'), fn: () => { const copy = newTask({ ...task, id: uid(), title: task.title + ' ' + t('(copy)'), status: 'todo', doneAt: 0, createdAt: Date.now(), steps: task.steps.map(s => ({ ...s, id: uid(), done: false })) }); delete copy.sourceNoteId; delete copy.sourceNoteText; commit(s => { s.tasks.push(copy); }); ui.taskOpen = copy.id; } },
     { icon: 'calendar', label: t('Change deadline to tomorrow'), fn: () => mutTask(x => setTaskField(x, 'due', addDays(todayStr(), 1))) },
     { icon: 'cards', label: t('Log time manually'), fn: () => openLogModal({ taskId: task.id, subjectId: task.subjectId }) },
     '-',
@@ -754,7 +768,7 @@ document.addEventListener('drop', e => {
   col.classList.remove('over');
   if (!task || task.status === st) return;
   if (st === 'done') completeTask(task);
-  else commit(s => { const x = byId(s.tasks, id); x.status = st; x.doneAt = 0; });
+  else commit(s => { const x = byId(s.tasks, id); applyTaskStatus(s,x.id,false); x.status = st; });
 });
 
 /* ── manual time log ── */

@@ -18,7 +18,7 @@ function timerRing(size, stroke) {
 
 function focusControls() {
   const tm = state.timer, st = tm.status, isBreak = tm.mode !== 'focus';
-  const label = st === 'running' ? 'Pause' : st === 'paused' ? 'Resume' : isBreak ? 'Start break' : tm.flow ? 'Start flow' : 'Start focus';
+  const label = st === 'running' ? 'Pause' : st === 'paused' ? 'Resume' : isBreak ? 'Start break' : tm.flow ? 'Start flow' : tm.followQueue ? 'Continue queue' : 'Start focus';
   return html`<div class="focus-controls">
     <button class="btn icon ghost ${st === 'idle' ? 'invisible' : ''}" ${st === 'idle' ? raw('disabled') : ''} data-act="timer-reset" title="${t('Discard')}">${icon('reset', 18)}</button>
     <button class="btn primary lg focus-play" data-act="timer-toggle">${icon(st === 'running' ? 'pause' : 'play', 17)}${t(label)}</button>
@@ -98,7 +98,7 @@ function focusDesk(tasks) {
 ACT['focus-pick'] = el => {
   const task = byId(state.tasks, el.dataset.id);
   if (!task || Timer.active()) return;
-  commit(s => { s.timer.taskId = task.id; s.timer.subjectId = task.subjectId; }, { noUndo:true });
+  commit(s => { s.timer.followQueue=false; s.timer.taskId = task.id; s.timer.subjectId = task.subjectId; }, { noUndo:true });
   queueMicrotask(() => $('[data-change="timer-task"]')?.focus({ preventScroll:true }));
 };
 ACT['focus-step'] = el => {
@@ -151,7 +151,7 @@ function focusDurations(tm) {
 }
 function pickFocusMinutes(minutes) {
   if (Timer.active() || !Timer.isFocus() || state.timer.flow || !Number.isInteger(minutes) || minutes < 1 || minutes > 180) return;
-  commit(s => { s.timer.total = minutes * MIN; }, { noUndo:true });
+  commit(s => { s.timer.followQueue=false; s.timer.total = minutes * MIN; }, { noUndo:true });
 }
 ACT['timer-custom'] = () => {
   openModal({
@@ -188,7 +188,7 @@ VIEWS.focus = {
     return html`
     <div class="page-head focus-heading">
       <div><h1 class="h1">${t('Focus')}</h1><div class="sub">${fmtDur(focus)} of ${fmtDur(goal)} today · ${nt(sessions.length, 'session','sessions')}</div></div>
-      <div class="row"><button class="btn" data-act="zen">${icon('expand', 16)}${t('Zen mode')}</button></div>
+      <div class="row wrap"><button class="btn" data-act="edit-queue">${icon('queue',16)}Study queue</button><button class="btn" data-act="zen">${icon('expand', 16)}${t('Zen mode')}</button></div>
     </div>
     <div class="focus-layout">
       <div class="col focus-console">
@@ -208,6 +208,7 @@ VIEWS.focus = {
         ${block ? html`<div class="small muted">${t('Study block')} · ${focusBlockTime(block)}</div>` : ''}
         ${st === 'idle' && !isBreak && !tm.flow ? focusDurations(tm) : ''}
       </section>
+      ${queueBanner()}
       <section class="card pad focus-opts desk-sound">
           <div class="field"><span>${t('Ambience')}</span>
             <div class="row wrap" style="gap:6px">
@@ -286,7 +287,7 @@ ON.change['timer-task'] = el => {
     Timer.requestFocus({ taskId, subjectId: byId(state.tasks, taskId)?.subjectId || '' });
     return;
   }
-  commit(s => { const task = byId(s.tasks, el.value); s.timer.taskId = task ? task.id : ''; if (task) s.timer.subjectId = task.subjectId; }, { noUndo: true });
+  commit(s => { const task = byId(s.tasks, el.value); s.timer.followQueue=false; s.timer.taskId = task ? task.id : ''; if (task) s.timer.subjectId = task.subjectId; }, { noUndo: true });
 };
 ON.change['timer-subject'] = el => {
   if (Timer.active()) {
@@ -295,6 +296,6 @@ ON.change['timer-subject'] = el => {
     Timer.requestFocus({ taskId: '', subjectId });
     return;
   }
-  commit(s => { s.timer.subjectId = el.value; }, { noUndo: true });
+  commit(s => { s.timer.followQueue=false; s.timer.subjectId = el.value; }, { noUndo: true });
 };
 ACT['del-session'] = el => { commit(s => { s.sessions = s.sessions.filter(x => x.id !== el.dataset.id); }); toastUndo(t('Session removed')); };

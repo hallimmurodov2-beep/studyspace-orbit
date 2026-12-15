@@ -109,7 +109,14 @@ function daysOffEditor() {
 function settingsTimetable() {
   const days = WD_KEYS.filter(n => n <= 5 || state.lessons.some(l => l.day === n) || n === 6);
   return html`
-  <div class="spread" style="margin-bottom:14px"><div class="small muted">${t('Your weekly classes. They appear on Today and in the calendar, and the auto-planner works around them.')}</div><div class="row wrap"><button class="btn" data-act="paste-timetable">${icon('list', 16)}${t('Paste timetable')}</button><button class="btn primary" data-act="add-lesson">${icon('plus', 16)}${t('Add class')}</button></div></div>
+  <div class="tt-tools">
+    <div class="small muted">Add your weekly classes. Orbit keeps study blocks clear of lesson times.</div>
+    <div class="row wrap">
+      <button class="btn primary" data-act="build-day">${icon('calendar',16)}Build a day</button>
+      <button class="btn" data-act="add-lesson">${icon('plus',16)}Add class</button>
+      <button class="btn" data-act="paste-timetable">${icon('list',16)}Paste timetable</button>
+    </div>
+  </div>
   ${state.subjects.length ? html`<div class="tt-grid">${days.map(n => {
     const ls = state.lessons.filter(l => l.day === n).sort((a, b) => a.start.localeCompare(b.start));
     return html`<section class="card tt-day ${dow(todayStr()) === n ? 'today' : ''}"><div class="tt-head"><b>${wdName(n, 'long')}</b><span class="tiny faint">${ls.length || ''}</span></div>
@@ -117,6 +124,192 @@ function settingsTimetable() {
       <button class="tt-add" data-act="add-lesson" data-day="${n}">${icon('plus', 14)}${t('Add')}</button>
     </section>`; })}</div>` : html`<div class="card">${emptyState('book', t('Add your subjects first'), t('Classes are linked to subjects.'), html`<a class="btn primary" href="#/subjects">${t('Go to subjects')}</a>`)}</div>`}`;
 }
+/* A paper timetable can be entered in any order. Existing lessons stay locked
+   so their IDs, dated substitutions and lesson notes are never detached. */
+function buildSchoolDay(initial) {
+  if (!state.subjects.length) { go('subjects'); toast('Add a subject to start your timetable.'); return; }
+  let day = WD_KEYS.includes(initial) ? initial : dow(todayStr()), reviewing = false, form;
+  const bells = [], drafts = new Map();
+  // A short day may have different bells. Avoid offering two overlapping
+  // slots drawn from two different school days.
+  for (const [start,end] of currentBells()) {
+    if (isTime(start) && isTime(end) && start<end && (!bells.length || start>=bells.at(-1)[1])) bells.push([start,end]);
+  }
+  if (!bells.length) bells.push(['08:00','08:45']);
+  while (bells.length<7 && toMin(bells.at(-1)[1])<1380) bells.push(periodTime(bells,bells.length));
+  const overlaps = (a,b) => a.start < b.end && b.start < a.end;
+  const saved = d => state.lessons.filter(l=>l.day===d);
+  const byStart = (a,b) => a.start.localeCompare(b.start);
+  const blank = (d,start,end) => ({day:d,start,end,subjectId:'',room:''});
+  const rows = d => {
+    if (!drafts.has(d)) {
+      const busy = saved(d);
+      drafts.set(d,bells.map(([start,end])=>blank(d,start,end)).filter(x=>!busy.some(y=>overlaps(x,y))));
+    }
+    return drafts.get(d);
+  };
+  const pending = d => (drafts.get(d)||[]).filter(x=>x.subjectId);
+  const additions = () => WD_KEYS.flatMap(d=>pending(d).sort(byStart));
+  const source = d => [...saved(d),...pending(d)].sort(byStart);
+  const issue = item => {
+    if (!subjectOf(item.subjectId)) return 'Subject unavailable';
+    if (!isTime(item.start) || !isTime(item.end) || item.start >= item.end) return 'Check the start and end times';
+    const conflict = source(item.day).find(x=>x!==item && overlaps(x,item));
+    return conflict ? 'Overlaps ' + (subjName(conflict.subjectId) || 'another class') + ' at ' + conflict.start : '';
+  };
+  const choices = () => WD_KEYS.filter(d=>d!==day && source(d).length);
+  const total = d => pending(d).length;
+  const field = key => $('[data-build-'+key+']',form);
+  function summary() {
+    const list = additions(), problem = list.find(issue);
+    const action = field('action');
+    action.disabled = !list.length || !!problem;
+    const label = nt(list.length,'class','classes');
+    action.textContent = reviewing ? 'Add ' + label : list.length ? 'Review ' + label : 'Review';
+    if (reviewing) return;
+    field('status').textContent = problem ? wdName(problem.day) + ' · ' + issue(problem) :
+      list.length ? label + ' ready across ' + nt(new Set(list.map(x=>x.day)).size,'day','days') : 'Choose subjects and leave free periods blank.';
+    for (const btn of $$('[data-build-day]',form)) {
+      const d = +btn.dataset.buildDay;
+      btn.classList.toggle('pending',!!total(d));
+      btn.setAttribute('aria-label',wdName(d,'long') + (total(d) ? ', ' + total(d) + ' new' : ''));
+    }
+    for (const row of $$('[data-build-row]',form)) {
+      const item = rows(day)[+row.dataset.buildRow], message = item.subjectId && issue(item);
+      row.classList.toggle('selected',!!item.subjectId);
+      row.style.setProperty('--c',subjColor(item.subjectId));
+      $('[data-build-error]',row).textContent = message;
+      const times = $('[data-build-time]',row);
+      $('b',times).textContent=item.start || 'Start';
+      $('span',times).textContent=item.end || 'End';
+      $('[data-k=room]',row).disabled = !item.subjectId;
+    }
+  }
+  const timeLabel = item => html`<b>${item.start||'Start'}</b><span>${item.end||'End'}</span>${icon('edit',12)}`;
+  const fixed = (x,existing) => html`<div class="builder-fixed" style="--c:${subjColor(x.subjectId)}">
+    <span class="num">${x.start}–${x.end}</span><b>${subjName(x.subjectId) || 'Class'}${x.room ? ' · ' + x.room : ''}</b>
+    ${existing ? html`<small>Saved</small>` : ''}
+  </div>`;
+  function row(x) {
+    const n = rows(day).indexOf(x);
+    if (n<0) return fixed(x,true);
+    const label = 'period starting ' + x.start;
+    return html`<div class="builder-row" data-build-row="${n}">
+      <button class="builder-time num" type="button" data-build-time aria-expanded="false" aria-label="Edit times for ${label}">${timeLabel(x)}</button>
+      <select class="select" aria-label="Subject for ${label}" data-k="subjectId">${subjectOptions(x.subjectId,'Free period')}</select>
+      <input class="input" data-k="room" aria-label="Room for ${label}" autocomplete="off" placeholder="Room" value="${x.room}">
+      <div class="build-times" hidden>
+        <label>Start<input type="time" class="input" data-k="start" value="${x.start}"></label>
+        <label>End<input type="time" class="input" data-k="end" value="${x.end}"></label>
+      </div>
+      <span class="build-error" data-build-error></span>
+    </div>`;
+  }
+  function showDay(message='') {
+    reviewing = false;
+    field('back').hidden = true;
+    field('cancel').hidden = false;
+    const copies = choices(), body = $('.modal-body',form);
+    body.innerHTML = html`<div class="build-week" role="group" aria-label="Day to build">
+      ${WD_KEYS.map(d=>html`<button type="button" data-build-day="${d}" aria-pressed="${String(day===d)}">${wdName(d)}</button>`)}
+    </div>
+    <div class="build-heading"><b>${wdName(day,'long')}</b>
+      ${copies.length ? html`<select class="select" data-build-copy aria-label="Copy classes into free times">
+        <option value="">Copy from…</option>${options(copies.map(d=>[d,wdName(d,'long')]),'')}</select>` : ''}
+    </div>
+    <p class="small muted" data-build-status role="status"></p>
+    ${message ? html`<p class="build-notice" role="status">${message}</p>` : ''}
+    <div class="build-list">${[...saved(day),...rows(day)].sort(byStart).map(row)}</div>
+    <button type="button" class="btn sm soft" data-build-more>${icon('plus',15)}Add period</button>
+    <small class="muted">Tap a time to change it. Saved classes stay in place.</small>`;
+    body.scrollTop=0;
+    summary();
+  }
+  function copyFrom(d) {
+    let count=0, skipped=0;
+    const items = rows(day);
+    for (const item of source(d)) {
+      if (issue(item) || source(day).some(x=>overlaps(x,item))) { skipped++; continue; }
+      // Keep copied bell times even if this weekday has a different timetable.
+      const same = items.find(x=>x.start===item.start);
+      const copy = {...blank(day,item.start,item.end),subjectId:item.subjectId,room:item.room||''};
+      if (same) Object.assign(same,copy); else items.push(copy);
+      count++;
+    }
+    drafts.set(day,items.filter(x=>x.subjectId || !source(day).some(y=>overlaps(x,y))));
+    showDay(nt(count,'class','classes') + ' copied' + (skipped ? ' · ' + skipped + ' skipped due to a conflict' : ''));
+    field('copy')?.focus({preventScroll:true});
+  }
+  function review() {
+    reviewing = true;
+    const body = $('.modal-body',form);
+    body.innerHTML = html`<p class="small muted">These classes repeat every week. Existing classes and one-day changes will stay in place.</p>
+      ${WD_KEYS.filter(total).map(d=>html`<section class="build-review">
+        <h3 class="h3">${wdName(d,'long')}</h3>${pending(d).sort(byStart).map(x=>fixed(x,false))}
+      </section>`)}`;
+    body.scrollTop=0;
+    field('cancel').hidden = true;
+    field('back').hidden = false;
+    summary();
+    field('back').focus({preventScroll:true});
+  }
+  openModal({
+    title:'Build a day',cls:'day-builder',
+    body:'',
+    foot:html`<button type="button" class="btn ghost" data-build-cancel data-close>Cancel</button>
+      <button type="button" class="btn" data-build-back hidden>Back</button>
+      <button class="btn primary" type="submit" data-build-action>Review</button>`,
+    onMount:root=>{
+      form = $('form',root); showDay();
+      field('back').onclick = ()=>{ showDay(); $('[aria-pressed=true]',form).focus(); };
+      form.addEventListener('click',e=>{
+        const btn=e.target.closest('button');
+        if (!btn || reviewing) return;
+        if (btn.hasAttribute('data-build-day')) {
+          day=+btn.dataset.buildDay; showDay(); $('[aria-pressed=true]',form).focus({preventScroll:true});
+        } else if (btn.hasAttribute('data-build-time')) {
+          const area=$('.build-times',btn.parentElement);
+          area.hidden=!area.hidden;
+          btn.setAttribute('aria-expanded',String(!area.hidden));
+          if (!area.hidden) $('input',area).focus();
+        } else if (btn.hasAttribute('data-build-more')) {
+          const last = [...saved(day),...rows(day)].map(x=>x.end).filter(isTime).sort().at(-1);
+          const start = last ? toMin(last)+10 : 480;
+          if (start>=1439) { toast('No space left before midnight. Edit an earlier period.'); return; }
+          rows(day).push(blank(day,fromMin(start),fromMin(Math.min(start+45,1439))));
+          showDay(); $$('[data-build-row] select',form).at(-1).focus();
+        }
+      });
+      const edit = e => {
+        const target = e.target, k = target.dataset.k;
+        if (!k || reviewing) return;
+        const item = rows(day)[+target.closest('[data-build-row]').dataset.buildRow];
+        if (k==='subjectId' && item.subjectId!==target.value) {
+          item.room=subjectOf(target.value)?.room || '';
+          $('[data-k=room]',target.parentElement).value=item.room;
+        }
+        item[k]=target.value; summary();
+      };
+      form.addEventListener('input',edit);
+      form.addEventListener('change',e=>{
+        if (e.target.hasAttribute('data-build-copy') && e.target.value) copyFrom(+e.target.value);
+        else edit(e);
+      });
+    },
+    onSubmit:()=>{
+      const list=additions(), problem=list.find(issue);
+      if (!list.length || problem) {
+        if (problem) day=problem.day;
+        showDay('Review the times and subjects before adding.'); return false;
+      }
+      if (!reviewing) { review(); return false; }
+      commit(s=>{for (const item of list) s.lessons.push({...item,id:uid(),room:item.room.trim()});});
+      toastUndo(nt(list.length,'class','classes') + ' added');
+    },
+  });
+}
+ACT['build-day'] = el => buildSchoolDay(+el?.dataset.day);
+
 /* the whole week in one go: one line per day, plus the bell times */
 function openTimetablePaste() {
   const bellsText = currentBells().map(([a, b]) => `${a}–${b}`).join('\n');
@@ -277,6 +470,12 @@ ACT['restore-backup'] = el => {
 };
 ACT.erase = () => confirmModal(t('Erase everything?'), t('All tasks, grades, cards and history in this browser will be deleted. Export a backup first if you might want them back.'), t('Erase all data'), () => {
   forgetEdu();
+  rehearsalDrafts.clear(); saveMockDrafts(); examDraftTopics.clear(); classDrafts.clear();
+  try {
+    if (!PREVIEW) for (const key of Object.keys(sessionStorage)) {
+      if (key.startsWith(STORE_KEY+'.hw.')) sessionStorage.removeItem(key);
+    }
+  } catch { /* Storage may be unavailable. */ }
   const keep = { theme: state.settings.theme, accent: state.settings.accent };
   const fresh = freshState(); Object.assign(fresh.settings, keep);
   undoStack.length = 0; state = fresh; applySettings(); saveNow(); location.hash = '#/today'; requestRender();
