@@ -72,10 +72,10 @@ VIEWS.calendar = {
     const last = days[span - 1];
     const title = start.slice(0, 7) === last.slice(0, 7) ? fmtDate(start, 'month') :
       `${fmtDate(start, 'mon')}${start.slice(0, 4) !== last.slice(0, 4) ? ' ' + start.slice(0, 4) : ''} – ${fmtDate(last, { month: 'short', year: 'numeric' })}`;
-    const unscheduled = openTasks().filter(x => x.est && !state.events.some(e => e.taskId === x.id && e.date >= today)).length;
+    const unscheduled = filterTasks('unscheduled').length;
     return html`
     <div class="page-head">
-      <div><h1 class="h1">${t('Calendar')}</h1><div class="sub">${fmtDur(planned)} planned ${ws === weekStart(today) ? 'this week' : 'for the week'}${unscheduled ? html` · ${nt(unscheduled, 'unscheduled task', 'unscheduled tasks')}` : ''}</div></div>
+      <div><h1 class="h1">${t('Calendar')}</h1><div class="sub">${fmtDur(planned)} planned ${ws === weekStart(today) ? 'this week' : 'for the week'}${unscheduled ? html` · <a class="linkbtn" href="#/tasks/unscheduled">${nt(unscheduled, 'unscheduled task', 'unscheduled tasks')}</a>` : ''}</div></div>
       <div class="row wrap cal-actions">
         <button class="btn icon hide-m" data-act="export-ics" title="${t('Export .ics')}">${icon('download', 16)}</button>
         <button class="btn" data-act="go" data-to="settings/timetable" aria-label="${t('Timetable')}">${icon('book', 16)}<span class="hide-m">${t('Timetable')}</span></button>
@@ -152,6 +152,7 @@ function classSheet() {
   if (!l) return '';
   const changed = (state.changes[date] || {})[l.id] != null;
   const next = nextLessonDate(l.subjectId, date);
+  const latest = state.notes.filter(n => n.subjectId === l.subjectId).sort((a,b) => b.updatedAt - a.updatedAt)[0];
   const dueHere = sortTasks(state.tasks.filter(x => x.subjectId === l.subjectId && x.due === date));
   const dueNext = next ? sortTasks(state.tasks.filter(x => x.subjectId === l.subjectId && x.due === next)) : [];
   const grades = state.grades.filter(g => g.subjectId === l.subjectId).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 5);
@@ -173,6 +174,13 @@ function classSheet() {
           <form class="quick" data-submit="class-hw" data-subject="${l.subjectId}" data-due="${next}">${icon('plus', 17)}<input name="q" autocomplete="off" placeholder="${t('What did the teacher set? e.g. “p. 54 ex. 3–7”')}" autofocus></form>
           ${next ? html`<div class="hint" style="margin-top:6px">${t('It will be due {day}, the next {subject} class. Add a date or “45m” to change it.', { day: fmtDate(next, 'long'), subject: s ? s.name : '' })}</div>` : ''}
         </div>
+        <section class="lesson-notes">
+          <div class="spread">
+            <h3 class="h3">Class notes</h3>
+            <button class="btn sm soft" type="button" data-act="new-note" data-subject="${l.subjectId}">${icon('pen',15)}New note</button>
+          </div>
+          ${latest ? html`<a class="shelf-note" href="#/notes/${encodeURIComponent(latest.id)}">${icon('note',16)}<span class="grow trunc">${latest.title || 'Untitled note'}</span>${icon('right',16)}</a>` : ''}
+        </section>
         ${grades.length ? html`<div><div class="spread" style="margin-bottom:6px"><div class="eyebrow">${t('Recent grades')}</div>${avg != null ? html`<span class="small muted">${t(tr.name)}: <b class="num" style="color:var(--text)">${fmtGrade(avg)}</b></span>` : ''}</div><div class="row wrap" style="gap:6px">${grades.map(recordedGradeBadge)}</div></div>` : ''}
       </div>
       <div class="modal-foot">

@@ -14,7 +14,11 @@ function toast(msg, opts = {}) {
 }
 /* "Done. [Undo]" — destructive actions never need a confirm dialog */
 function toastUndo(msg) {
-  toast(msg, { action: t('Undo'), onAction: () => { undo(); } });
+  const snapshot = undoStack.at(-1);
+  toast(msg, { action: t('Undo'), onAction: () => {
+    if (snapshot && undoStack.at(-1) === snapshot) undo();
+    else toast('A newer edit is in the way. Undo that change first.');
+  } });
 }
 
 /* ── modal stack ── */
@@ -112,7 +116,8 @@ function closeMenu(restoreFocus = false) {
 function openMenu(anchor, items) {
   closeMenu();
   const el = document.createElement('div');
-  el.className = 'menu';
+  const directory = anchor.dataset.act === 'more-menu';
+  el.className = directory ? 'menu mobile-directory' : 'menu';
   el.setAttribute('role', 'menu');
   el.setAttribute('aria-label', anchor.getAttribute('aria-label') || anchor.title || anchor.textContent.trim() || 'Actions');
   anchor.setAttribute('aria-expanded', 'true');
@@ -144,7 +149,9 @@ function openMenu(anchor, items) {
   el.addEventListener('keydown', e => {
     if (e.key === 'Tab') { closeMenu(true); return; }
     const i = buttons.indexOf(document.activeElement);
-    const to = { ArrowDown: i + 1, ArrowUp: i - 1, Home: 0, End: buttons.length - 1 }[e.key];
+    const step = directory ? 2 : 1;
+    const to = { ArrowDown: i + step, ArrowUp: i - step, Home: 0, End: buttons.length - 1,
+      ...(directory ? { ArrowLeft: i - 1, ArrowRight: i + 1 } : {}) }[e.key];
     if (typeof to === 'number') { e.preventDefault(); focusItem(to); }
   });
   focusItem(0);

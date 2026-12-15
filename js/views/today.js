@@ -67,7 +67,7 @@ function nowPanel(agenda, { now, cur, next, available }, sessionTask) {
       <div class="now-title">${cur.taskId && cur.taskId === sessionTask ? 'Scheduled study time' : cur.title}</div>
       <div class="small muted">${cur.start} – ${cur.end}${cur.room ? ` · ${cur.room}` : ''}${next ? html` · ${t('then')} ${next.title}` : ''}</div>
       <div class="bar" style="--c:${cur.subjectId ? subjColor(cur.subjectId) : 'var(--accent)'};margin-top:10px"><i style="width:${Math.round((1 - left / total) * 100)}%"></i></div>
-      ${cur.kind === 'lesson' ? html`<button class="btn sm soft now-hw" data-act="open-class" data-id="${cur.id}" data-date="${todayStr()}">${icon('edit', 14)}${t('Write down the homework')}</button>` : ''}
+      ${cur.kind === 'lesson' ? html`<button class="btn sm soft now-hw" data-act="open-class" data-id="${cur.id}" data-date="${todayStr()}">${icon('edit', 14)}Add homework</button>` : ''}
     </div>`;
   }
   if (next) {
@@ -118,19 +118,41 @@ function upNext(slot, session) {
   if (Timer.active()) {
     const tk = byId(state.tasks, state.timer.taskId);
     const label = state.timer.status === 'paused' ? t('Paused') : Timer.isFocus() ? t('In focus') : t('On a break');
-    return html`<div class="upnext live">
-      <div class="grow"><div class="eyebrow">${label}</div><div class="h3 trunc">${Timer.isFocus() ? (tk ? tk.title : t('Open focus')) : t('Break timer')}</div></div>
+    return html`<div class="upnext stack live">
+      <div><div class="session-label">${label}</div><div class="upnext-title">${Timer.isFocus() ? (tk ? tk.title : t('Open focus')) : t('Break timer')}</div></div>
       ${state.timer.status === 'paused' ? html`<button class="btn primary" data-act="timer-toggle">${icon('play',14)}${t('Resume timer')}</button>` : ''}
       <button class="btn ${state.timer.status === 'paused' ? 'soft' : 'primary'}" data-act="go" data-to="focus" aria-label="${t('Return to timer')}">${icon('timer', 16)}<span data-clock class="num">${Timer.clock()}</span></button>
     </div>`;
   }
-  // The adjoining Now panel already shows the class action or the imminent commitment.
+  // Let the active lesson take priority over a new focus session.
   if (cur?.kind === 'lesson' || tooShort) return '';
   const { task, tasks, fixed, left, logged, minutes, budget } = session;
   if (!task) {
+    if (!state.tasks.length && !state.lessons.length && !state.cards.length && !state.exams.length && !state.events.length && !state.notes.length) return html`
+      <div class="upnext stack session-empty">
+        <div class="session-label">${icon('sun',17)}Your first day</div>
+        <h2 class="upnext-title">What’s on your list?</h2>
+        <p class="session-meta">Add an assignment or set up your class schedule.</p>
+        <div class="session-actions"><button class="btn primary" data-act="today-add-task">${icon('plus',16)}Add a task</button>
+        <a class="btn soft" href="#/settings/timetable">Timetable</a></div>
+      </div>`;
+    const nearest = upcomingExams()[0];
+    const until = nearest && diffDays(nearest.date, todayStr());
+    if (nearest && until <= 3) {
+      return html`<div class="upnext stack session-empty">
+        <div class="session-label">${icon('exam',17)}Exam ${daysAway(until)}</div>
+        <h2 class="upnext-title">${nearest.title}</h2>
+        <div class="session-meta">${subjChip(nearest.subjectId)}${nearest.time || fmtDate(nearest.date,'short')}</div>
+        <div class="session-actions">
+          ${nearest.topics?.length ? html`<button class="btn primary" data-act="exam-recall" data-id="${nearest.id}">${icon('play',14)}Practise topics</button>` : ''}
+          <button class="btn soft" data-act="jump-exam" data-id="${nearest.id}">View exam</button>
+        </div>
+      </div>`;
+    }
     const cards = dueCount();
     return html`<div class="upnext stack session-empty">
-      <h2 class="h2">${cards ? nt(cards, 'flashcard ready to review', 'flashcards ready to review') : t('No tasks for today')}</h2>
+      <div class="session-label">${icon('tasks',17)}${cards ? 'Time to review' : 'Your study plan'}</div>
+      <h2 class="upnext-title">${cards ? nt(cards, 'flashcard ready to review', 'flashcards ready to review') : 'No tasks waiting'}</h2>
       <div>${cards ? html`<button class="btn primary" data-act="study" data-deck="">${icon('cards', 16)}Review flashcards</button>`
         : html`<button class="btn soft" data-act="today-add-task">${icon('plus', 16)}Add a task</button>`}</div>
     </div>`;
@@ -139,12 +161,12 @@ function upNext(slot, session) {
   const step = task.steps.find(item => !item.done && item.title);
   const lengths = [...new Set([10, state.settings.focusMin, 45])].sort((a,b) => a - b);
   return html`<div class="upnext stack session-pick">
-    <div class="session-heading"><span class="session-label">${icon('timer',15)}Your next session</span>
+    <div class="session-heading"><span class="session-label">${icon('timer',15)}Next up</span>
       <span class="session-reason">${why}</span></div>
     <button class="upnext-open" data-act="open-task" data-id="${task.id}"><span class="upnext-title">${task.title}</span></button>
     <div class="session-meta">${task.subjectId ? subjChip(task.subjectId) : ''}
       ${left ? html`<span>${fmtDur(left)} ${logged ? 'remaining' : 'estimated'}</span>` : logged ? html`<span>${fmtDur(logged)} logged</span>` : ''}</div>
-    ${step ? html`<div class="session-step">${icon('list', 15)}<span>Next step · ${step.title}</span></div>` : ''}
+    ${step ? html`<div class="session-step">${icon('list', 15)}<span class="trunc">${step.title}</span></div>` : ''}
     <div class="session-budget" role="group" aria-label="Time available for this session">
       <span>Time available</span><div class="budget-options">
       ${lengths.map(n => html`<button type="button" data-act="today-budget" data-budget="${n}" aria-pressed="${String(budget === n)}">${n} min</button>`)}
@@ -164,7 +186,7 @@ function agendaList(agenda, date) {
   const now = nowMin(), isToday = date === todayStr();
   if (!agenda.length) return html`<div class="empty" style="padding:22px 10px"><p>${t('No classes or study blocks today.')}</p><button class="btn sm soft" data-act="new-event">${icon('plus', 14)}${t('Add a study block')}</button></div>`;
   return html`<div class="agenda">${agenda.map(a => {
-    const live = isToday && toMin(a.start) <= now && now < toMin(a.end), past = isToday && toMin(a.end) <= now;
+    const live = isToday && !a.done && toMin(a.start) <= now && now < toMin(a.end), past = isToday && (a.done || toMin(a.end) <= now);
     const hw = a.kind === 'lesson' && a.subjectId ? state.tasks.filter(x => x.subjectId === a.subjectId && x.due === date) : [];
     const hwOpen = hw.filter(isOpen).length;
     return html`<button type="button" class="agenda-item ${live ? 'live' : ''} ${past ? 'past' : ''}" style="--c:${a.subjectId ? subjColor(a.subjectId) : 'var(--accent)'}" data-act="${a.kind === 'event' ? 'edit-event' : 'open-class'}" data-id="${a.id}" data-date="${date}">
@@ -218,6 +240,103 @@ ACT['expand-plate'] = () => setUI(u => {
   u.expandedPlateDate = u.expandedPlateDate === today ? '' : today;
 });
 
+/* The schedule is independently browsable. A day selection never shifts a
+   deadline, changes Today's focus recommendation, or rewrites Calendar. */
+function orbitDay(date, current, now) {
+  const agenda = agendaOn(date);
+  const earlier = [], upcoming = [];
+  for (const item of agenda) {
+    if (date === current && (item.done || toMin(item.end) <= now)) earlier.push(item);
+    else upcoming.push(item);
+  }
+  const bookings = new Set(agenda.filter(x => x.taskId && !x.done).map(x => x.taskId));
+  const tasks = state.tasks.filter(x => isOpen(x) && (x.due === date || (x.planned === date && !bookings.has(x.id))));
+  const exams = state.exams.filter(e => e.date === date);
+  return { agenda, earlier, upcoming, tasks, exams };
+}
+function dailySchedule(today, slot) {
+  const selected = ui.dayBrowser?.today === today ? ui.dayBrowser.date : today;
+  const monday = weekStart(selected);
+  const days = Array.from({length:7}, (_,i) => addDays(monday, i));
+  const selectedDay = orbitDay(selected, today, slot.now);
+  const { agenda, earlier, upcoming, tasks, exams } = selectedDay;
+  const hasDay = selected === today, off = dayOff(selected);
+  const showEarlier = ui.earlierDate === selected;
+  const next = hasDay && !upcoming.length ? nextSchoolDay(today) : '';
+  const showDeadlines = !hasDay && tasks.length > 0;
+  const heading = hasDay ? 'Today' : relDay(selected);
+  return html`<section class="card pad day-browser" id="today-schedule" tabindex="-1" aria-label="Browse your week">
+    <div class="spread day-top">
+      <h2 class="h2">Schedule</h2>
+      <div class="row">
+        <button class="btn icon ghost sm" data-act="browse-day" data-date="${addDays(selected,-7)}" aria-label="Previous week">${icon('left',16)}</button>
+        <button class="month-label" data-act="browse-day" data-date="${today}" title="Return to today">${fmtDate(selected,'month')}</button>
+        <button class="btn icon ghost sm" data-act="browse-day" data-date="${addDays(selected,7)}" aria-label="Next week">${icon('right',16)}</button>
+      </div>
+    </div>
+    <div class="day-strip" role="group" aria-label="Schedule day">
+      ${days.map(d => {
+        const info = d === selected ? selectedDay : orbitDay(d,today,slot.now);
+        const count = info.agenda.length + info.tasks.length + info.exams.length;
+        return html`<button class="day-pick ${d === today ? 'is-today' : ''}" data-act="browse-day" data-date="${d}"
+          aria-label="${fmtDate(d,'long')}, ${nt(count,'item','items')}" aria-pressed="${String(d === selected)}" ${d === today ? raw('aria-current="date"') : ''}>
+          <span>${fmtDate(d,'wd')}</span><b>${pd(d).getDate()}</b>
+          <span class="day-marks" aria-hidden="true">${info.agenda.length ? html`<i></i>` : ''}${info.exams.length ? html`<i class="test"></i>` : ''}${info.tasks.length ? html`<i class="work"></i>` : ''}</span>
+        </button>`;
+      })}
+    </div>
+    <div class="day-summary spread">
+      <h3 class="h3" aria-live="polite">${heading}${Math.abs(diffDays(selected,today)) < 7 && selected >= addDays(today,-1) ? ' · ' + fmtDate(selected,'short') : ''}</h3>
+      ${hasDay ? html`<button data-act="day-block" data-date="${selected}" class="add-block">${icon('plus',15)}Study block</button>`
+        : html`<button class="add-block" data-act="browse-day" data-date="${today}">${icon('reset',14)}Today</button>`}
+    </div>
+    <div class="day-body" data-key="schedule-${selected}">
+      ${off ? html`<div class="small muted day-holiday">${icon('sun',15)}${off.name || 'No school'}</div>` : ''}
+      ${exams.map(exam => html`<button class="day-deadline" data-act="jump-exam" data-id="${exam.id}">${icon('exam',17)}<span>${exam.title}</span><small>${exam.time || 'Exam'}</small></button>`)}
+      ${earlier.length ? html`<button class="past-toggle" data-act="earlier-agenda" aria-expanded="${String(showEarlier)}" aria-controls="earlier-list">${icon('clock',14)}Earlier today (${earlier.length})${icon('down',14)}</button>
+        <div id="earlier-list" ${showEarlier ? '' : raw('hidden')}>${agendaList(earlier,selected)}</div>` : ''}
+      ${upcoming.length ? agendaList(upcoming,selected) : ''}
+      ${!upcoming.length && !exams.length && !showDeadlines ? html`<div class="day-clear">
+        <b>${earlier.length ? 'That’s the last one for today' : 'No classes or study blocks'}</b>
+        ${next ? html`<button class="next-school" data-act="browse-day" data-date="${next}">${icon('book',17)}<span class="grow">${relDay(next)} · ${lessonsOn(next)[0].start}<b>${subjName(lessonsOn(next)[0].subjectId) || 'Class'}</b></span>${icon('right',17)}</button>`
+          : !state.lessons.length ? html`<a class="linkbtn" href="#/settings/timetable">Set up your timetable</a>` : ''}
+      </div>` : ''}
+      ${showDeadlines ? html`<h4 class="small muted">Homework</h4>${tasks.map(x => html`<button class="day-deadline" data-act="open-task" data-id="${x.id}">${icon('tasks',16)}<span>${x.title}</span><small>${x.due === selected ? 'Due' : 'Planned'}</small></button>`)}` : ''}
+      ${!hasDay ? html`<div class="row wrap day-create">
+        <button class="btn sm" data-act="day-task" data-date="${selected}">${icon('plus',14)}Task due</button>
+        <button class="btn sm" data-act="day-block" data-date="${selected}">${icon('plus',14)}Study block</button>
+      </div>` : ''}
+    </div>
+    <a class="open-calendar" href="#/calendar/${selected}">${icon('calendar',16)}Open in Calendar${icon('arrow',16)}</a>
+  </section>`;
+}
+ACT['browse-day'] = el => setUI(u => {
+  u.dayBrowser = { today: todayStr(), date: el.dataset.date };
+  u.earlierDate = '';
+});
+ACT['earlier-agenda'] = () => setUI(u => { u.earlierDate = u.earlierDate === todayStr() ? '' : todayStr(); });
+ACT['day-task'] = el => openQuickAdd('', { due: el.dataset.date });
+ACT['day-block'] = el => openEventModal({ date: el.dataset.date });
+ACT['jump-exam'] = el => showExam(el.dataset.id);
+
+function studyShelf() {
+  const notes = state.notes.slice().sort((a,b) => Number(!!b.pinned) - Number(!!a.pinned) || b.updatedAt - a.updatedAt).slice(0,3);
+  const due = dueCount();
+  return html`<section class="card pad study-shelf" id="today-study" tabindex="-1">
+    <div class="card-head"><h2 class="h2">Study tools</h2><a href="#/cards" class="btn sm ghost">Flashcards ${icon('right',14)}</a></div>
+    <div class="shelf-links">
+      ${due ? html`<button data-act="study" data-deck="">${icon('cards',19)}<span>Review ${nt(due, 'card', 'cards')}</span></button>`
+        : html`<button data-act="new-card">${icon('cards',19)}Add flashcard</button>`}
+      ${state.cards.length ? html`<button data-act="quiz-start">${icon('zap',19)}Test yourself</button>`
+        : html`<a href="#/focus">${icon('timer',19)}Start focus</a>`}
+    </div>
+    <div class="spread shelf-label"><a class="h3" href="#/notes">Notebook ${icon('right',14)}</a><button class="btn icon sm ghost" aria-label="New note" title="New note" data-act="new-note">${icon('plus',17)}</button></div>
+    ${notes.length ? notes.map(n => html`<a class="shelf-note" href="#/notes/${encodeURIComponent(n.id)}">${icon('note',16)}
+      <span class="grow trunc">${n.title || 'Untitled note'}</span>${n.pinned ? icon('pin',13) : ''}</a>`)
+      : html`<button class="shelf-note" data-act="new-note">${icon('pen',16)}Write your first class note</button>`}
+  </section>`;
+}
+
 VIEWS.today = {
   title: 'Today', icon: 'sun',
   render() {
@@ -235,8 +354,11 @@ VIEWS.today = {
     const ws = weekStart(today);
     const week = [0, 1, 2, 3, 4, 5, 6].map(i => { const d = addDays(ws, i); return { d, min: focusMinOn(d) }; });
     const weekMax = Math.max(goal, ...week.map(w => w.min));
-    const nLessons = agenda.filter(a => a.kind === 'lesson').length;
-    const parts = [nLessons && nt(nLessons, 'class', 'classes'), tasks.length && nt(tasks.length, 'task', 'tasks')].filter(Boolean);
+    const nLessons = agenda.filter(a => a.kind === 'lesson' && toMin(a.end) > slot.now).length;
+    const overdue = tasks.filter(isOverdue).length;
+    const parts = [nLessons && nt(nLessons, 'class left', 'classes left'), tasks.length && nt(tasks.length, 'task', 'tasks'), overdue && overdue + ' overdue'].filter(Boolean);
+    const unplanned = filterTasks('unscheduled').length;
+    const nextSession = upNext(slot,session);
     const off = dayOff(today);
 
     return html`
@@ -244,65 +366,73 @@ VIEWS.today = {
       <div>
         <div class="only-m today-date">${fmtDate(today, 'long')}</div>
         <h1 class="h1">${greeting()}</h1>
-        <div class="sub">${off ? html`<span class="chip warn off-chip">${icon('sun', 12)}${t('No school today')}${off.name ? ` · ${off.name}` : ''}</span> ` : ''}${parts.length ? parts.join('  ·  ') + ' today' : off ? '' : t('You’re all caught up for today.')}</div>
+        <div class="sub">${off ? html`<span class="chip warn off-chip">${icon('sun', 12)}${t('No school today')}${off.name ? ` · ${off.name}` : ''}</span> ` : ''}${parts.length ? parts.join('  ·  ') : off ? '' : t('You’re all caught up for today.')}</div>
       </div>
       <div class="row">
-        ${st ? html`<span class="chip streak" title="${t('Days in a row with study activity')}">${icon('flame', 14)}${nt(st, 'day streak', 'day streak')}</span>` : ''}
+        ${st ? html`<span class="chip streak" title="${t('Days in a row with study activity')}">${icon('flame', 14)}${st}-day streak</span>` : ''}
         <button class="btn" data-act="plan-day">${icon('sparkles', 16)}${t('Plan my week')}</button>
       </div>
     </div>
 
     ${fileBackupBanner()}
-    <section class="card orbit-card today-brief">
-      ${upNext(slot, session)}
-      <div class="today-context">${dayOrbit(today)}${nowPanel(agenda, slot, session?.task?.id)}</div>
-    </section>
     <div class="today-grid">
-      <div class="col" style="gap:18px">
-
-        <section class="card pad">
+      <div class="col day-main">
+        <section class="card orbit-card today-brief ${slot.now >= 360 && slot.now < 1080 ? 'daylight' : ''}" aria-label="${slot.cur?.kind === 'lesson' ? 'Current class' : 'Next study session'}">
+          ${nextSession || html`<div class="upnext stack class-brief">${nowPanel(agenda, slot)}</div>`}
+        </section>
+        <div class="jump-row">
+          <button data-act="new-note" data-subject="${slot.cur?.subjectId || ''}">${icon('pen',16)}${slot.cur?.kind === 'lesson' ? 'Class note' : 'New note'}</button>
+          <button data-act="today-schedule">${icon('calendar',16)}Schedule</button>
+          ${state.cards.length ? html`<button data-act="quiz-start">${icon('zap',16)}Quiz</button>`
+            : html`<button data-act="new-card">${icon('cards',16)}New card</button>`}
+        </div>
+        ${slot.next && !slot.cur && !slot.tooShort ? html`<button class="next-mobile" data-act="${slot.next.kind === 'lesson' ? 'open-class' : 'edit-event'}" data-date="${today}" data-id="${slot.next.id}">
+          ${icon('clock',17)}<span class="grow trunc"><b>${slot.next.start}</b> · ${slot.next.title}${slot.next.room ? ' · Room ' + slot.next.room : ''}</span>${icon('right',16)}
+        </button>` : ''}
+        <section class="card pad home-work">
           <div class="card-head">
-            <h2 class="h2">Today’s tasks</h2>
-            <a class="btn sm ghost" href="#/tasks/today">${t('View all')}${icon('right', 14)}</a>
+            <h2 class="h2">Today’s tasks <span class="work-count">${tasks.length}</span></h2>
+            <a class="btn sm ghost" href="#/tasks/today">View all${icon('arrow', 14)}</a>
           </div>
+          ${tasks.length || doneToday.length ? html`<div class="work-meter" role="progressbar" aria-label="Today's tasks completed" aria-valuenow="${doneToday.length}" aria-valuemax="${Math.max(1,tasks.length + doneToday.length)}"><i style="width:${Math.round(100*doneToday.length/Math.max(1, tasks.length+doneToday.length))}%"></i></div>` : ''}
           ${tasks.length ? html`<div class="tasklist" id="plate-tasks">${(expanded ? tasks : tasks.slice(0, 8)).map(x => taskRow(x, { studyStart: blocks.get(x.id)?.start }))}</div>`
-            : html`<div class="empty" style="padding:18px 10px"><b>${doneToday.length ? t('All done for today') : t('Nothing due today')}</b><p>${doneToday.length ? t('{n} finished. Enjoy the breathing room.', { n: nt(doneToday.length, 'task', 'tasks') }) : t('Add what is on your mind — it takes two seconds.')}</p></div>`}
+            : html`<div class="empty" style="padding:18px 10px"><b>${doneToday.length ? t('All done for today') : t('Nothing due today')}</b><p>${doneToday.length ? t('{n} finished. Enjoy the breathing room.', { n: nt(doneToday.length, 'task', 'tasks') }) : 'Add homework here or choose a work day in Tasks.'}</p></div>`}
           ${tasks.length > 8 ? html`<button class="btn sm ghost" data-act="expand-plate" aria-controls="plate-tasks" aria-expanded="${String(expanded)}">${expanded ? t('Show less') : t('Show {n} more', { n: tasks.length - 8 })}</button>` : ''}
           ${doneToday.length ? html`<button class="finished-toggle" data-act="today-finished" aria-expanded="${String(showFinished)}" aria-controls="plate-finished">${icon('tasks', 16)}${doneToday.length} completed today ${icon('down', 14)}</button>
             <div id="plate-finished" ${showFinished ? '' : raw('hidden')}>${showFinished ? doneToday.map(task => taskRow(task)) : ''}</div>` : ''}
           <form class="quick inline" data-submit="inline-add" data-due="${today}" style="margin-top:12px">${icon('plus', 17)}<input name="q" aria-label="Add a task for today" autocomplete="off" placeholder="${t('Add a task for today…')}"><button class="btn icon sm primary" aria-label="Save task">${icon('arrow', 16)}</button></form>
         </section>
 
+        ${unplanned ? html`<a class="arrange-work" href="#/tasks/unscheduled">${icon('inbox',18)}<span class="grow">${nt(unplanned,'task without a plan','tasks without a plan')}</span>Choose dates ${icon('right',15)}</a>` : ''}
         ${exams.length ? html`<section class="card pad">
           <div class="card-head"><h2 class="h2">${t('Exams ahead')}</h2><a class="btn sm ghost" href="#/exams">${t('All')}${icon('right', 14)}</a></div>
           <div class="col" style="gap:12px">${exams.map(e => {
             const d = diffDays(e.date, today), r = examReadiness(e);
-            return html`<a class="row" href="#/exams" style="gap:12px">
+            return html`<button class="row exam-jump" data-act="jump-exam" data-id="${e.id}">
               <div class="countdown ${d <= 3 ? 'hot' : ''}" style="--c:${subjColor(e.subjectId)}"><b class="num">${d}</b><span>${tn(d, 'day', 'days')}</span></div>
               <div class="grow"><div class="trunc" style="font-weight:600">${e.title}</div><div class="tiny faint">${subjectLabel(e.subjectId)} · ${fmtDate(e.date, 'short')}</div>
               ${r != null ? html`<div class="bar" style="margin-top:6px;--c:${subjColor(e.subjectId)}"><i style="width:${r}%"></i></div>` : ''}</div>
               ${r != null ? html`<span class="small num muted">${r}%</span>` : ''}
-            </a>`; })}</div>
+            </button>`; })}</div>
         </section>` : ''}
       </div>
 
-      <div class="col" style="gap:18px">
+      <div class="col day-aside">
+        ${dailySchedule(today,slot)}
         <section class="card pad today-goal">
           <div class="card-head"><h2 class="h2">Focus goal</h2><a class="btn sm ghost" href="#/insights">Insights ${icon('right', 14)}</a></div>
           <div class="row" style="gap:18px">
-            ${ring(focus / goal, 92, 9, 'url(#orbitGrad)', html`<div><div class="big-num" style="font-size:22px">${focus}</div><div class="tiny faint">/ ${goal} ${t('min')}</div></div>`)}
+            ${dayOrbit(today)}
             <div class="grow">
-              <div class="h2">${focus >= goal ? t('Goal reached') : focus ? t('{n} to go', { n: minsLabel(goal - focus) }) : minsLabel(goal) + ' to go'}</div>
-              <div class="small muted">${t('This week')}: <b class="num" style="color:var(--text)">${fmtDur(sum(week, w => w.min))}</b></div>
+              <div class="h2">${focus} <span class="small muted">/ ${goal} min today</span></div>
+              <div class="bar" style="--c:var(--accent);margin:7px 0"><i style="width:${clamp(100*focus/goal,0,100)}%"></i></div>
+              <div class="small muted">${focus>=goal ? 'Goal reached' : minsLabel(goal-focus) + ' left'} · ${fmtDur(sum(week,w=>w.min))} this week</div>
               <div class="weekbars">${week.map(w => html`<div class="${w.d === today ? 'on' : ''}" title="${fmtDate(w.d, 'short')}: ${fmtDur(w.min)}"><i style="height:${Math.max(6, Math.round(w.min / weekMax * 100))}%" class="${w.min >= goal ? 'hit' : ''} ${w.min ? '' : 'zero'}"></i><span>${wdName(dow(w.d), 'narrow')}</span></div>`)}</div>
             </div>
           </div>
         </section>
 
-        <section class="card pad" id="today-schedule" tabindex="-1">
-          <div class="card-head"><h2 class="h2">${t('Schedule')}</h2><a class="btn sm ghost" href="#/calendar">${t('Week')}${icon('right', 14)}</a></div>
-          ${agendaList(agenda, today)}
-        </section>
+        ${studyShelf()}
         ${yearCard()}
         ${backupBanner()}
 
@@ -313,6 +443,8 @@ VIEWS.today = {
 
 ACT['today-finished'] = () => setUI(u => { u.finishedDate = u.finishedDate === todayStr() ? '' : todayStr(); });
 ACT['today-schedule'] = () => {
+  ui.dayBrowser = null;
+  render();
   const schedule = $('#today-schedule');
   schedule.focus({ preventScroll: true });
   schedule.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });

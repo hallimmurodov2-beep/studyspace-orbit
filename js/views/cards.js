@@ -29,7 +29,7 @@ function decksHome() {
   const due = dueCount(), reviewedToday = state.reviewLog[todayStr()] || 0;
   return html`
   <div class="page-head">
-    <div><h1 class="h1">${t('Flashcards')}</h1>${state.decks.length ? html`<div class="sub">${t('Review due cards or open a deck for quick practice.')}</div>` : ''}</div>
+    <div><h1 class="h1">${t('Flashcards')}</h1>${state.decks.length ? html`<div class="sub">${t('Review due cards or take a quiz from a deck.')}</div>` : ''}</div>
     ${state.decks.length ? html`<div class="row wrap"><button class="btn" data-act="import-cards">${icon('upload', 16)}${t('Paste a list')}</button><button class="btn primary" data-act="new-deck">${icon('plus', 16)}${t('New deck')}</button></div>` : ''}
   </div>
   ${state.decks.length ? html`
@@ -39,7 +39,10 @@ function decksHome() {
       <div class="review-info small muted">${due ? html`<span>${icon('clock', 14)}${t('About {n} min', {n: Math.max(1, Math.round(due * 0.35))})}</span>` : ''}
         <span>${icon('tasks', 14)}${t('{r} reviewed today', {r: reviewedToday})}</span>
       </div></div>
-      ${due ? html`<button class="btn primary lg" data-act="study" data-deck="">${icon('play', 15)}${t('Study now')}</button>` : ''}
+      <div class="review-actions">
+        <button class="btn ${due ? '' : 'primary'} lg" data-act="quiz-start">${icon('target', 17)}${t('Test yourself')}</button>
+        ${due ? html`<button class="btn primary lg" data-act="study" data-deck="">${icon('play', 15)}${t('Study now')}</button>` : ''}
+      </div>
   </section>` : ''}
   <h2 class="h2 decks-heading">${t('Your decks')} <span class="num muted">${state.decks.length}</span></h2>
   <div class="deck-grid">${state.decks.map(d => {
@@ -95,6 +98,7 @@ function deckPage(deck) {
   <div class="practice-tools">
     <div class="quick">${icon('search', 16)}<input type="search" value="${query}" aria-label="Search cards in this deck" placeholder="${t('Search cards…')}" data-input="cards-q" data-key="search-${deck.id}"></div>
     <button class="btn soft" data-act="deck-practice" data-id="${deck.id}" ${list.length ? '' : raw('disabled')}> ${icon('cards', 16)}${list.length ? 'Practise ' + nt(Math.min(5,list.length), 'card', 'cards') : 'Practise cards'}</button>
+    <button class="btn" data-act="quiz-start" data-deck="${deck.id}" ${list.length ? '' : raw('disabled')}>${icon('target', 17)}Test yourself</button>
   </div>
   <div class="card cardtable">${list.map(c => html`<button class="cardrow" data-key="c-${c.id}" data-act="edit-card" data-id="${c.id}"><span class="trunc">${c.front}</span><span class="trunc muted">${c.back}</span>${cardStatus(c)}</button>`)}
     ${list.length ? '' : emptyState('search', t('No cards match'), t('Try a different search or learning stage.'), html`<button class="btn" data-act="clear-card-filters">${t('Show all cards')}</button>`)}</div>`

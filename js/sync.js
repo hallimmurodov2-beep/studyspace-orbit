@@ -64,10 +64,27 @@ function mergeExam(base, mine, theirs, theirsNewer) {
   exam.topics = mergeList(base?.topics, mine.topics, theirs.topics, theirsNewer, mergeTopic);
   return exam;
 }
+// Never discard one student's writing because the other device saved later.
+// Independent changes (e.g. a pin and a paragraph) still merge into one note.
+function mergeNotes(base, mine, theirs, theirsNewer) {
+  const copies = [];
+  const notes = mergeList(base, mine, theirs, theirsNewer, (before, a, b, newer) => {
+    const takeB = a.updatedAt && b.updatedAt && a.updatedAt !== b.updatedAt ? b.updatedAt > a.updatedAt : newer;
+    const merged = mergeObj(before, a, b, takeB);
+    const conflict = ['title', 'body'].some(k => a[k] !== b[k] && a[k] !== before?.[k] && b[k] !== before?.[k]);
+    if (conflict) {
+      const other = takeB ? a : b;
+      copies.push({ ...other, id: uid(), title: (other.title || 'Untitled note') + ' (sync copy)' });
+    }
+    return merged;
+  });
+  return notes.concat(copies);
+}
 function mergeDocs(base, mine, theirs, theirsNewer) {
   const b = base || {}, out = {};
   for (const k of new Set([...Object.keys(mine), ...Object.keys(theirs)])) {
-    if (SYNC_LISTS.includes(k)) out[k] = mergeList(base ? b[k] : null, mine[k], theirs[k], theirsNewer, k === 'exams' ? mergeExam : mergeObj);
+    if (k === 'notes') out[k] = mergeNotes(b[k], mine[k], theirs[k], theirsNewer);
+    else if (SYNC_LISTS.includes(k)) out[k] = mergeList(base ? b[k] : null, mine[k], theirs[k], theirsNewer, k === 'exams' ? mergeExam : mergeObj);
     else if (SYNC_MAPS.includes(k)) {
       const o = {};
       for (const kk of new Set([...Object.keys(mine[k] || {}), ...Object.keys(theirs[k] || {})])) { const v = mergeObj((b[k] || {})[kk], (mine[k] || {})[kk], (theirs[k] || {})[kk], theirsNewer); if (Object.keys(v).length) o[kk] = v; }

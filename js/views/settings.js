@@ -32,6 +32,7 @@ function settingsLook() {
       </button>`)}
     </div>
     ${setRow(t('Accent colour'), cap(state.settings.accent), html`<div class="swatches" role="group" aria-label="Accent colour">${Object.entries(ACCENTS).map(([k, c]) => html`<button class="swatch ${state.settings.accent === k ? 'on' : ''}" style="--c:${c}" data-act="set-val" data-k="accent" data-v="${k}" aria-pressed="${String(state.settings.accent === k)}" aria-label="${k}" title="${cap(k)}">${icon('check', 16)}</button>`)}</div>`)}
+    ${setRow('Phone shortcuts', 'Choose the three tabs between Today and More on this device.', html`<button class="btn sm" data-act="edit-tabs">Customize</button>`)}
     ${setRow(t('Sounds'), t('A soft chime when a session ends or a task is done.'), toggle('sound'), 'sound')}
   </section>`;
 }
@@ -175,6 +176,7 @@ function offlineAccessRow() {
   return setRow(t('Offline access'), t(hint), html`<div class="fb-head" role="status" data-offline-readiness><span class="fb-dot ${color}"></span>${t(label)}</div>`);
 }
 function settingsData() {
+  if (PREVIEW) return html`<section class="card pad"><h2 class="h2">Sample workspace</h2><p class="muted">Changes here disappear when you reload. Exit the preview to manage backups, import data or connect another device.</p></section>`;
   const size = (() => { try { return (localStorage.getItem(STORE_KEY) || '').length; } catch (e) { return 0; } })();
   const backups = listBackups().slice().reverse();
   const legacy = findLegacyLocal();
@@ -196,7 +198,7 @@ function settingsData() {
   </section>
   <section class="card pad set">
     <div class="eyebrow">${t('Start over')}</div>
-    ${setRow(t('Load the demo workspace'), t('A realistic sample week to explore every feature. Replaces current data (you can undo).'), html`<button class="btn" data-act="load-demo">${t('Load demo')}</button>`)}
+    ${setRow('Explore a sample week', 'Try Orbit in a separate tab. Your own planner stays untouched.', html`<a href="?preview#/today" class="btn" target="_blank" rel="noopener">Preview ${icon('arrow',15)}</a>`)}
     ${setRow(t('Erase everything'), t('Deletes all data in this browser and starts fresh.'), html`<button class="btn danger" data-act="erase">${icon('trash', 15)}${t('Erase')}</button>`)}
   </section>
   <div class="tiny faint" style="text-align:center;margin-top:18px">Studyspace Orbit ${APP_VERSION} · ${t('made for students who would rather be done by dinner')} · <button data-act="shortcuts" style="text-decoration:underline">${t('Keyboard shortcuts')}</button></div>`;
@@ -272,7 +274,6 @@ ACT['restore-backup'] = el => {
   const b = listBackups().find(x => x.day === el.dataset.day); if (!b) return;
   try { replaceState(JSON.parse(b.data)); toastUndo(t('Restored the snapshot from {d}', { d: relDay(b.day).toLowerCase() })); } catch (e) { toast(t('That snapshot could not be read.'), { kind: 'danger' }); }
 };
-ACT['load-demo'] = () => { replaceState(demoState(state.profile, state.settings)); toastUndo(t('Demo workspace loaded')); go('today'); };
 ACT.erase = () => confirmModal(t('Erase everything?'), t('All tasks, grades, cards and history in this browser will be deleted. Export a backup first if you might want them back.'), t('Erase all data'), () => {
   forgetEdu();
   const keep = { theme: state.settings.theme, accent: state.settings.accent };

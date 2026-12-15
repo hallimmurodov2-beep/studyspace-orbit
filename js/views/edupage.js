@@ -81,6 +81,7 @@ function eduRecords() {
 }
 
 VIEWS.edupage = { title: 'EduPage', render() {
+  if (PREVIEW) return html`<section class="card pad"><h1 class="h2">EduPage</h1><p class="muted">Exit the sample week to connect your school account and import grades or homework into your planner.</p></section>`;
   let content;
   if (edu.stage === 'login') content = eduLogin();
   else if (edu.stage === 'verify') content = eduVerify();
@@ -92,7 +93,7 @@ VIEWS.edupage = { title: 'EduPage', render() {
   else content = html`<p role="status">Connecting to EduPage…</p>`;
   return html`<div class="page-head"><h1 class="h1">EduPage</h1></div><div class="edu-page">${content}
     <p role="status" aria-live="polite" class="small">${edu.busy || edu.message}</p></div>`;
-}, after() { checkEduConnector(); prepareEduAlerts(); } };
+}, after() { if (!PREVIEW) { checkEduConnector(); prepareEduAlerts(); } } };
 
 function readEduDevice() {
   try {

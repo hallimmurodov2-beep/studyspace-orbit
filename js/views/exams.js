@@ -55,7 +55,25 @@ function examCard(e) {
   </section>`;
 }
 
+function showExam(id) {
+  const exam = byId(state.exams, id);
+  if (!exam) return;
+  if (exam.date < todayStr()) ui.exams.past = true;
+  ui.exams.jumpId = id;
+  go('exams');
+}
+
 VIEWS.exams = {
+  after() {
+    const id = ui.exams.jumpId;
+    if (!id) return;
+    delete ui.exams.jumpId;
+    const title = document.querySelector('[data-key="exam-' + CSS.escape(id) + '"] h2');
+    if (!title) return;
+    title.tabIndex = -1;
+    title.focus({ preventScroll: true });
+    title.scrollIntoView({ block: 'center' });
+  },
   title: 'Exams', icon: 'exam',
   render() {
     const today = todayStr();

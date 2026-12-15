@@ -1,41 +1,72 @@
 'use strict';
 /* ───────────── Tasks: list, board, projects, detail drawer ───────────── */
 
-function taskDates(task, studyStart) {
-  return html`${studyStart ? html`<span class="chip">${icon('clock', 12)}${t('Today at {time}', { time: studyStart })}</span>` : ''}
-        ${dueChip(task, !!studyStart)}`;
+
+/* A deadline, a preferred work day and a booked time are independent.
+   A missed plan belongs back in Unscheduled so it can be picked up again. */
+function nextTaskBookings(today = todayStr(), now = nowMin()) {
+  const byTask = new Map();
+  for (const event of state.events) {
+    if (!event.taskId || event.done || !isYmd(event.date) || event.date < today || (event.date === today && (!isTime(event.end) || toMin(event.end) <= now))) continue;
+    const current = byTask.get(event.taskId);
+    if (!current || event.date < current.date || (event.date === current.date && event.start < current.start))
+      byTask.set(event.taskId, event);
+  }
+  return byTask;
+}
+function taskDates(task, studyStart, bookings) {
+  const event = isOpen(task) && bookings?.get(task.id);
+  const planned = isOpen(task) && bookings && task.planned;
+  const timed = studyStart ? t('Today at {time}', { time: studyStart }) : event ? relDay(event.date) + ' at ' + event.start : '';
+  const needsDay = planned && planned < todayStr();
+  const showDay = planned && planned !== event?.date && !(needsDay && event);
+  return html`${timed ? html`<span class="chip" title="Study block">${icon('clock', 12)}${timed}</span>` : ''}
+    ${showDay ? html`<span class="chip task-workday ${needsDay ? 'missed' : ''}">${icon('pin', 12)}${needsDay ? 'Missed plan' : 'Plan'} · ${relDay(planned)}</span>` : ''}
+    ${dueChip(task, !!timed || !!showDay)}`;
+}
+
+function taskSelectToggle(task, picked) {
+  return html`<button type="button" class="task-pick" aria-label="Select ${task.title}" aria-pressed="${String(picked)}" data-act="task-pick" data-id="${task.id}">
+    ${icon('check', 15)}
+  </button>`;
 }
 
 function taskRow(task, opts = {}) {
   const done = task.status === 'done';
+  const selecting = opts.selection && !done, picked = selecting && opts.selection.has(task.id);
   const stepsDone = task.steps.filter(s => s.done).length;
   const proj = byId(state.projects, task.projectId);
-  return html`<div class="task ${done ? 'done' : ''} ${ui.taskOpen === task.id ? 'sel' : ''}" data-key="t-${task.id}" data-act="open-task" data-id="${task.id}">
-    <button class="check p${task.priority} ${done ? 'done' : ''}" data-act="toggle-task" data-id="${task.id}" aria-label="${t(done ? 'Reopen {name}' : 'Complete {name}', { name: task.title })}">${icon('check', 13)}</button>
+  return html`<div class="task ${done ? 'done' : ''} ${ui.taskOpen === task.id ? 'sel' : ''} ${picked ? 'picked' : ''}" data-key="t-${task.id}" data-act="${selecting ? 'task-pick' : 'open-task'}" data-id="${task.id}">
+    ${selecting ? taskSelectToggle(task, picked) : html`<button class="check p${task.priority} ${done ? 'done' : ''}" data-act="toggle-task" data-id="${task.id}" aria-label="${t(done ? 'Reopen {name}' : 'Complete {name}', { name: task.title })}">${icon('check', 13)}</button>`}
     <div class="grow">
-      <button type="button" class="task-title trunc" data-act="open-task" data-id="${task.id}">${task.title}</button>
+      ${selecting ? html`<span class="task-title trunc">${task.title}</span>` : html`<button type="button" class="task-title trunc" data-act="open-task" data-id="${task.id}">${task.title}</button>`}
       <div class="task-meta">
         ${opts.noSubject ? '' : subjChip(task.subjectId)}
-        ${taskDates(task, opts.studyStart)}
+        ${taskDates(task, opts.studyStart, opts.bookings)}
         ${task.status === 'doing' ? html`<span class="chip accent">${t('In progress')}</span>` : ''}
-        ${task.est ? html`<span class="meta">${icon('clock', 12)}${fmtDur(task.est)}</span>` : ''}
+        ${task.est ? html`<span class="meta task-duration">${icon('clock', 12)}${fmtDur(task.est)}</span>` : ''}
         ${task.steps.length ? html`<span class="meta">${icon('list', 12)}${stepsDone}/${task.steps.length}</span>` : ''}
         ${task.repeat && task.repeat !== 'none' ? html`<span class="meta">${icon('repeat', 12)}</span>` : ''}
         ${proj && !opts.noProject ? html`<span class="meta">${icon('folder', 12)}<span class="trunc" style="max-width:120px">${proj.title}</span></span>` : ''}
       </div>
     </div>
-    ${done ? '' : html`<button class="btn icon sm ghost task-play" data-act="focus-task" data-id="${task.id}" aria-label="${t('Start focus on {name}', { name: task.title })}" title="${t('Start focus on this')}">${icon('play', 13)}</button>`}
+    ${opts.bookings && !done && !selecting ? html`<button class="btn icon sm ghost task-plan" data-act="plan-tasks" data-id="${task.id}" aria-label="Choose a work day for ${task.title}" title="Choose a work day">${icon('calendar', 16)}</button>` : ''}
+    ${done || selecting ? '' : html`<button class="btn icon sm ghost task-play" data-act="focus-task" data-id="${task.id}" aria-label="${t('Start focus on {name}', { name: task.title })}" title="${t('Start focus on this')}">${icon('play', 13)}</button>`}
   </div>`;
 }
 
-const TASK_FILTERS = [['all', 'All open', 'inbox'], ['today', 'Today', 'sun'], ['week', 'Next 7 days', 'calendar'], ['overdue', 'Overdue', 'alert'], ['done', 'Completed', 'check']];
+const TASK_FILTERS = [['all', 'All open', 'inbox'], ['today', 'Today', 'sun'], ['week', 'Next 7 days', 'calendar'], ['overdue', 'Overdue', 'alert'], ['unscheduled', 'Unscheduled', 'clock'], ['done', 'Completed', 'check']];
 
-function filterTasks(f, day) {
+function filterTasks(f, day, bookings) {
   const today = todayStr(), wk = addDays(today, 7);
   if (f === 'done') return state.tasks.filter(x => x.status === 'done').sort((a, b) => b.doneAt - a.doneAt);
   if (f.startsWith('exam:')) return state.tasks.filter(x => x.examId === f.slice(5));
   if (f === 'today') return (day || todayAssignments()).tasks;
   let list = openTasks();
+  if (f === 'unscheduled') {
+    const booked = bookings || nextTaskBookings(today);
+    return list.filter(x => (!x.planned || x.planned < today) && !booked.has(x.id));
+  }
   if (f === 'week') list = list.filter(x => (x.due && x.due <= wk) || (x.planned && x.planned <= wk));
   else if (f === 'overdue') list = list.filter(x => x.due && x.due < today);
   else if (f.startsWith('subject:')) list = list.filter(x => x.subjectId === f.slice(8));
@@ -74,8 +105,8 @@ function projectProgress(p) {
   return { total, done, pct: total ? done / total : 0 };
 }
 
-function tasksRail(f, todayCount) {
-  const counts = { all: openTasks().length, today: todayCount, week: filterTasks('week').length, overdue: filterTasks('overdue').length };
+function tasksRail(f, todayCount, unplanned) {
+  const counts = { all: openTasks().length, today: todayCount, unscheduled: unplanned, week: filterTasks('week').length, overdue: filterTasks('overdue').length };
   const activeProjects = state.projects.filter(p => p.status !== 'archived');
   return html`<aside class="rail" aria-label="Task filters">
     ${TASK_FILTERS.map(([k, label, ic]) => html`<button class="rail-item ${f === k ? 'on' : ''}" aria-pressed="${String(f === k)}" data-act="task-filter" data-f="${k}">${icon(ic, 16)}<span class="grow trunc">${t(label)}</span>${counts[k] ? html`<small class="${k === 'overdue' ? 'hot' : ''}">${counts[k]}</small>` : ''}</button>`)}
@@ -115,17 +146,19 @@ function projectHeader(p) {
   </section>`;
 }
 
-function taskBoard(list, studyBlocks) {
+function taskBoard(list, studyBlocks, bookings, selection) {
   const cols = [['todo', 'To do'], ['doing', 'In progress'], ['done', 'Done']];
   return html`<div class="kanban">${cols.map(([st, label]) => {
-    const items = st === 'done' && !studyBlocks && !ui.tasks.filter.startsWith('exam:') ? state.tasks.filter(x => x.status === 'done' && (ui.tasks.filter.startsWith('project:') ? x.projectId === ui.tasks.filter.slice(8) : ui.tasks.filter.startsWith('subject:') ? x.subjectId === ui.tasks.filter.slice(8) : true)).sort((a, b) => b.doneAt - a.doneAt).slice(0, 15)
+    const items = st === 'done' && !studyBlocks && !ui.tasks.filter.startsWith('exam:') && ui.tasks.filter !== 'unscheduled' ? state.tasks.filter(x => x.status === 'done' && (ui.tasks.filter.startsWith('project:') ? x.projectId === ui.tasks.filter.slice(8) : ui.tasks.filter.startsWith('subject:') ? x.subjectId === ui.tasks.filter.slice(8) : true)).sort((a, b) => b.doneAt - a.doneAt).slice(0, 15)
       : sortTasks(list.filter(x => x.status === st));
     return html`<div class="kan-col" data-status="${st}">
       <div class="kan-head"><span>${t(label)}</span><small>${items.length}</small></div>
-      <div class="kan-list">${items.map(x => html`<div class="kan-card ${x.status === 'done' ? 'done' : ''}" draggable="true" data-key="k-${x.id}" data-id="${x.id}" data-act="open-task" style="--c:${subjColor(x.subjectId)}">
-        <button type="button" class="kan-title" data-act="open-task" data-id="${x.id}">${x.title}</button>
-        <div class="task-meta">${subjChip(x.subjectId)}${taskDates(x, studyBlocks?.get(x.id)?.start)}${x.priority ? html`<span class="meta" style="color:${['', '#3d8bff', '#f2a52f', '#ff5d5d'][x.priority]}">${icon('flag', 12)}</span>` : ''}${x.est ? html`<span class="meta">${fmtDur(x.est)}</span>` : ''}</div>
-      </div>`)}
+      <div class="kan-list">${items.map(x => {
+        const selecting = selection && isOpen(x), picked = selecting && selection.has(x.id);
+        return html`<div class="kan-card ${x.status === 'done' ? 'done' : ''} ${picked ? 'picked' : ''}" draggable="${String(!selection)}" data-key="k-${x.id}" data-id="${x.id}" data-act="${selecting ? 'task-pick' : 'open-task'}" style="--c:${subjColor(x.subjectId)}">
+        ${selecting ? html`<div class="kan-pick">${taskSelectToggle(x, picked)}<span class="kan-title">${x.title}</span></div>` : html`<button type="button" class="kan-title" data-act="open-task" data-id="${x.id}">${x.title}</button>`}
+        <div class="task-meta">${subjChip(x.subjectId)}${taskDates(x, studyBlocks?.get(x.id)?.start, bookings)}${x.priority ? html`<span class="meta" style="color:${['', '#3d8bff', '#f2a52f', '#ff5d5d'][x.priority]}">${icon('flag', 12)}</span>` : ''}${x.est ? html`<span class="meta">${fmtDur(x.est)}</span>` : ''}</div>
+      </div>`; })}
       ${items.length ? '' : html`<div class="kan-empty">${t('Drop tasks here')}</div>`}</div>
     </div>`; })}</div>`;
 }
@@ -133,14 +166,14 @@ function taskBoard(list, studyBlocks) {
 function taskSection(group, options) {
   const { key, items, label, cls } = group;
   const scope = JSON.stringify([ui.tasks.filter, ui.tasks.group, key]);
-  const collapsed = ui.tasks.collapsed?.has(scope);
+  const collapsed = !options.selection && ui.tasks.collapsed?.has(scope);
   const estimate = key === 'done' ? 0 : sum(items, x => x.est);
   return html`<section data-key="g-${key}" class="task-section">
-    <h2><button class="group-head ${cls || ''}" aria-expanded="${String(!collapsed)}" data-act="task-fold" data-scope="${scope}">
+    <h2><button class="group-head ${cls || ''}" aria-expanded="${String(!collapsed)}" data-act="task-fold" data-scope="${scope}" ${options.selection ? raw('disabled') : ''}>
       ${icon('down', 15)}<span class="trunc">${label}</span><small class="num">${items.length}</small>
       ${estimate ? html`<small class="group-time num">${icon('clock', 13)}${fmtDur(estimate)}</small>` : ''}
     </button></h2>
-    <div class="card tasklist framed" ${collapsed ? raw('hidden') : ''}>${items.map(x => taskRow(x, { studyStart: options.studyBlocks?.get(x.id)?.start, noProject: options.noProject, noSubject: options.noSubject }))}</div>
+    <div class="card tasklist framed" ${collapsed ? raw('hidden') : ''}>${items.map(x => taskRow(x, { ...options, studyStart: options.studyBlocks?.get(x.id)?.start }))}</div>
   </section>`;
 }
 ACT['task-fold'] = el => setUI(u => {
@@ -148,6 +181,197 @@ ACT['task-fold'] = el => setUI(u => {
   const key = el.dataset.scope;
   if (collapsed.has(key)) collapsed.delete(key); else collapsed.add(key);
 });
+
+/* Selection only lives in the current Tasks view. The action bar always
+   describes open items in the current filter, including expanded groups. */
+function taskSelectionBar(tasks, selection) {
+  const count = selection.size;
+  const disabled = count ? '' : raw('disabled');
+  const total = sum(tasks.filter(task => selection.has(task.id)), task => task.est);
+  return html`<div class="task-selection" role="group" aria-label="Organize tasks" data-key="task-selection">
+    <div class="pick-summary">
+      <span role="status" class="num">${count} selected${total ? html`<span> · ${fmtDur(total)}</span>` : ''}</span>
+      <button class="btn sm ghost" data-act="task-pick-all">${count === tasks.length ? 'Deselect all' : 'Select all ' + tasks.length}</button>
+    </div>
+    <div class="pick-actions">
+      <button class="btn sm primary" data-act="plan-tasks" ${disabled}>${icon('calendar', 15)}Plan day</button>
+      <button class="btn sm" data-act="edit-tasks" ${disabled}>${icon('edit', 15)}Edit</button>
+      <button class="btn sm" data-act="finish-tasks" ${disabled}>${icon('check', 15)}Complete</button>
+    </div>
+    <button class="btn sm ghost icon" data-act="task-select" aria-label="Exit selection">${icon('x', 17)}</button>
+  </div>`;
+}
+
+function clearTaskSelection() {
+  ui.tasks.selected = null;
+  ui.tasks.selectFilter = '';
+}
+window.addEventListener('hashchange', clearTaskSelection);
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && ui.tasks.selected && !ui.taskOpen && !modalStack.length && !_menuEl) ACT['task-select']();
+});
+ACT['task-select'] = () => {
+  if (ui.tasks.selected) clearTaskSelection();
+  else {
+    ui.taskOpen = '';
+    ui.tasks.selected = new Set();
+    ui.tasks.selectFilter = ui.tasks.filter;
+  }
+  requestRender();
+  queueMicrotask(() => $(ui.tasks.selected ? '[data-act="task-pick-all"]' : '.task-select')?.focus({ preventScroll: true }));
+};
+ACT['task-pick'] = el => setUI(u => {
+  const ids = u.tasks.selected;
+  if (!ids) return;
+  if (ids.has(el.dataset.id)) ids.delete(el.dataset.id);
+  else ids.add(el.dataset.id);
+});
+ACT['task-pick-all'] = () => setUI(u => {
+  const ids = filterTasks(u.tasks.filter).filter(isOpen).map(task => task.id);
+  u.tasks.selected = new Set(u.tasks.selected?.size === ids.length ? [] : ids);
+});
+
+/* Recheck the records before writing, in case a sync, Undo or another tab
+   changed the selection while the dialog was open. Keep one Undo per batch. */
+function taskEditSet(el) {
+  const ids = el.dataset.id ? new Set([el.dataset.id]) : ui.tasks.selected;
+  const tasks = filterTasks(ui.tasks.filter).filter(task => isOpen(task) && ids?.has(task.id));
+  if (!tasks.length) return null;
+  const snapshot = JSON.stringify(tasks);
+  return {
+    tasks,
+    apply(change, message) {
+      const live = filterTasks(ui.tasks.filter).filter(task => isOpen(task) && ids.has(task.id));
+      if (route.view !== 'tasks' || JSON.stringify(live) !== snapshot) {
+        toast('Your task list changed. Review it and try again.');
+        requestRender();
+        return;
+      }
+      commit(s => { for (const task of live) change(task, s); });
+      clearTaskSelection();
+      const snap = undoStack.at(-1);
+      toast(message, {action: t('Undo'), onAction: () => {
+        if (undoStack.at(-1) === snap) undo();
+        else toast('Undo the newer edit first.');
+      }});
+    },
+  };
+}
+
+function taskEditSummary(tasks) {
+  return html`<div class="selected-tasks">
+    ${tasks.slice(0, 3).map(task => html`<div>
+      <i class="dot" style="--c:${subjColor(task.subjectId)}"></i><span class="trunc">${task.title}</span>
+      ${task.due ? html`<small class="${isOverdue(task) ? 'late' : ''}">Due ${relDay(task.due)}</small>` : ''}
+    </div>`)}
+    ${tasks.length > 3 ? html`<small>+ ${tasks.length - 3} more</small>` : ''}
+  </div>`;
+}
+
+ACT['plan-tasks'] = el => {
+  const batch = taskEditSet(el);
+  if (!batch) return;
+  const { tasks } = batch;
+  const today = todayStr(), tomorrow = addDays(today, 1);
+  const sameDay = tasks.every(task => task.planned === tasks[0].planned) && tasks[0].planned;
+  const initial = sameDay && sameDay >= today ? sameDay : today;
+  const label = nt(tasks.length, 'task', 'tasks');
+  const chosen = new Set(tasks.map(task => task.id));
+  const others = openTasks().filter(task => !chosen.has(task.id));
+  const workDays = Array.from({length:7}, (_, i) => addDays(today, i));
+  const countOn = day => others.filter(tk => tk.planned === day).length;
+  const shortcuts = [[today, 'Today'], [tomorrow, 'Tomorrow']];
+  openModal({
+    title: 'Plan a work day', cls: 'task-organize',
+    body: html`${taskEditSummary(tasks)}
+      <div class="work-shortcuts">${shortcuts.map(([day,name]) => html`<button type="button" data-work-day="${day}">${name}</button>`)}</div>
+      <div class="work-strip" role="group" aria-label="Next seven days">
+        ${workDays.map(day => html`<button type="button" data-work-day="${day}" aria-label="${fmtDate(day,'long')}">
+          <span>${fmtDate(day, 'wd')}</span><b>${pd(day).getDate()}</b>
+        </button>`)}
+      </div>
+      <label class="field work-custom"><span>Do it on</span><input class="input" type="date" name="planned" min="${today}" value="${initial}" required></label>
+      <div class="work-preview small" role="status"></div>
+      <p class="small muted">Deadlines and calendar bookings stay in place.</p>`,
+    foot: html`${tasks.some(task => task.planned) ? html`<button type="button" class="btn ghost left" data-clear-plan>Clear plan</button>` : ''}
+      <button type="button" class="btn ghost" data-close>Cancel</button>
+      <button class="btn primary" data-apply-plan>Save day</button>`,
+    onMount: container => {
+      const input = $('input[name=planned]',container), choices = $$('[data-work-day]',container);
+      (choices.find(b => b.dataset.workDay === initial) || choices[0]).autofocus = true;
+      const refresh = () => {
+        const day = input.value;
+        for (const b of choices) b.setAttribute('aria-pressed', String(b.dataset.workDay === day));
+        const valid = isYmd(day) && day >= todayStr();
+        $('[data-apply-plan]',container).disabled = !valid || day === sameDay;
+        const late = tasks.filter(task => task.due && day > task.due).length;
+        const count = countOn(day);
+        $('.work-preview',container).innerHTML = String(!valid ? 'Choose today or a future day.' : html`<span>${count ? nt(count, 'other task', 'other tasks') + ' planned' : 'No other tasks planned'} for ${fmtDate(day, 'short')}.</span>
+          ${late ? html`<span class="late">${icon('alert', 14)}${nt(late, 'deadline falls', 'deadlines fall')} before this day.</span>` : ''}`);
+      };
+      for (const b of choices) b.onclick = () => { input.value = b.dataset.workDay; refresh(); };
+      input.oninput = refresh;
+      const clear = $('[data-clear-plan]', container);
+      if (clear) clear.onclick = () => {
+        batch.apply(task => setTaskField(task, 'planned', ''), 'Work day cleared for ' + label);
+        closeModal();
+      };
+      refresh();
+    },
+    onSubmit: ({planned: day}) => {
+      if (day === sameDay || !isYmd(day) || day < todayStr()) return false;
+      batch.apply(task => setTaskField(task, 'planned', day), label + ' planned for ' + fmtDate(day, 'short'));
+    },
+  });
+};
+
+ACT['edit-tasks'] = el => {
+  const batch = taskEditSet(el);
+  if (!batch) return;
+  const { tasks } = batch;
+  const label = nt(tasks.length, 'task', 'tasks');
+  openModal({
+    title: 'Edit ' + label, cls: 'task-organize',
+    body: html`${taskEditSummary(tasks)}
+      <label class="field"><span>Subject</span><select class="select" name="subject">
+        <option value="keep">Keep current subject</option>${subjectOptions()}
+      </select></label>
+      <label class="field"><span>Priority</span><select class="select" name="priority">
+        <option value="keep">Keep current priority</option>${options([[0,'No priority'],[1,'Low'],[2,'Medium'],[3,'High']])}
+      </select></label>`,
+    foot: html`<button class="btn ghost" type="button" data-close>Cancel</button><button class="btn primary" data-apply-edits disabled>Save changes</button>`,
+    onMount: container => {
+      const form = $('form', container);
+      form.onchange = () => {
+        const subject = form.elements.subject.value, priority = form.elements.priority.value;
+        $('[data-apply-edits]',form).disabled = !tasks.some(tk => (subject !== 'keep' && tk.subjectId !== subject) || (priority !== 'keep' && tk.priority !== +priority));
+      };
+    },
+    onSubmit: ({subject, priority}) => {
+      if (subject === 'keep' && priority === 'keep') return false;
+      if (subject && subject !== 'keep' && !subjectOf(subject)) { toast('Choose an existing subject.'); return false; }
+      batch.apply(task => {
+        if (subject !== 'keep') setTaskField(task, 'subjectId', subject);
+        if (priority !== 'keep') setTaskField(task, 'priority', +priority);
+      }, label + ' updated');
+    },
+  });
+};
+
+ACT['finish-tasks'] = el => {
+  const batch = taskEditSet(el);
+  if (!batch) return;
+  const { tasks } = batch;
+  const label = nt(tasks.length, 'task', 'tasks');
+  const repeats = tasks.filter(task => task.repeat && task.repeat !== 'none').length;
+  openModal({
+    title: 'Complete ' + label + '?', cls: 'task-organize',
+    body: html`${taskEditSummary(tasks)}
+      ${repeats ? html`<p>${nt(repeats, 'repeating task will', 'repeating tasks will')} also create the next occurrence.</p>` : ''}`,
+    foot: html`<button class="btn ghost" type="button" data-close autofocus>Cancel</button><button class="btn primary" data-apply-finish>Complete ${label}</button>`,
+    onSubmit: () => batch.apply((task, s) => applyTaskStatus(s, task.id, true), label + ' completed'),
+  });
+};
 
 VIEWS.tasks = {
   title: 'Tasks', icon: 'tasks',
@@ -157,15 +381,16 @@ VIEWS.tasks = {
       if (arg.startsWith('exam/')) ui.tasks.filter = 'exam:' + arg.slice(5);
       else if (arg.startsWith('project/')) ui.tasks.filter = 'project:' + arg.slice(8);
       else if (arg.startsWith('subject/')) ui.tasks.filter = 'subject:' + arg.slice(8);
-      else if (arg === 'today') ui.tasks.filter = 'today';
+      else if (arg === 'today' || arg === 'unscheduled') ui.tasks.filter = arg;
     }
     let f = ui.tasks.filter;
     if (f.startsWith('project:') && !byId(state.projects, f.slice(8))) f = ui.tasks.filter = 'all';
     if (f.startsWith('subject:') && !subjectOf(f.slice(8))) f = ui.tasks.filter = 'all';
     const exam = f.startsWith('exam:') ? byId(state.exams, f.slice(5)) : null;
     if (f.startsWith('exam:') && !exam) f = ui.tasks.filter = 'all';
-    const day = todayAssignments();
-    const list = filterTasks(f, day);
+    const day = todayAssignments(), bookings = nextTaskBookings();
+    const unscheduled = filterTasks('unscheduled', day, bookings);
+    const list = f === 'unscheduled' ? unscheduled : filterTasks(f, day);
     const studyBlocks = f === 'today' ? day.blocks : null;
     const project = f.startsWith('project:') ? byId(state.projects, f.slice(8)) : null;
     const subject = f.startsWith('subject:') ? subjectOf(f.slice(8)) : null;
@@ -174,31 +399,41 @@ VIEWS.tasks = {
     const openList = project || exam ? list.filter(isOpen) : list;
     const groups = f === 'done' ? [{ key: 'done', label: t('Completed'), items: list.slice(0, 100) }] : groupTasks(openList, ui.tasks.group);
     const completed = project || exam ? list.filter(x => x.status === 'done') : [];
-    const totalEst = sum(openList.filter(isOpen), x => x.est);
+    const selectable = openList.filter(isOpen);
+    if (!selectable.length || ui.tasks.selectFilter !== f) clearTaskSelection();
+    const selection = ui.tasks.selected;
+    if (selection) {
+      const visible = new Set(selectable.map(task => task.id));
+      for (const id of selection) if (!visible.has(id)) selection.delete(id);
+    }
+    const totalEst = sum(selectable, x => x.est);
     const defaults = exam ? { exam: exam.id, subject: exam.subjectId } : project ? { project: project.id, subject: project.subjectId || '' } : subject ? { subject: subject.id } : f === 'today' ? { due: todayStr() } : {};
 
     return html`
-    <div class="page-head">
+    <div class="page-head task-heading">
       <div><h1 class="h1">${exam ? exam.title : t('Tasks')}</h1><div class="sub">${f === 'done' ? nt(list.length, 'task completed', 'tasks completed') : html`${nt(openList.filter(isOpen).length, 'open task', 'open tasks')}${totalEst ? html` · ${t('about {n} of work', { n: fmtDur(totalEst) })}` : ''}`}</div></div>
+      ${selectable.length ? html`<button class="btn task-select ${selection ? 'soft' : ''}" data-act="task-select" aria-pressed="${String(!!selection)}">${icon(selection ? 'x' : 'tasks',16)}${selection ? 'Cancel' : 'Select'}</button>` : ''}
       <div class="row wrap task-view-controls">
         ${f === 'done' ? '' : html`<div class="seg" role="group" aria-label="Group list by">${[['date', 'Date'], ['subject', 'Subject'], ['priority', 'Priority']].map(([k, l]) => html`<button class="${ui.tasks.group === k && !board ? 'on' : ''}" aria-pressed="${String(ui.tasks.group === k && !board)}" data-act="task-group" data-g="${k}">${t(l)}</button>`)}</div>
         <div class="seg" role="group" aria-label="Task layout"><button class="${board ? '' : 'on'}" aria-pressed="${String(!board)}" data-act="task-layout" data-l="list" title="${t('List')}">${icon('list', 15)}</button><button class="${board ? 'on' : ''}" aria-pressed="${String(board)}" data-act="task-layout" data-l="board" title="${t('Board')}">${icon('board', 15)}</button></div>`}
       </div>
     </div>
-    <div class="tasks-layout">
-      ${tasksRail(f, day.tasks.length)}
+    <div class="tasks-layout ${selection ? 'selecting' : ''}">
+      ${tasksRail(f, day.tasks.length, unscheduled.length)}
       <div class="col" style="gap:16px;min-width:0">
         <div class="task-tools">
           <div class="row wrap">
-            ${['today','overdue'].map(k => html`<button class="chip ${f === k ? 'on' : ''}" aria-pressed="${String(f === k)}" data-act="task-filter" data-f="${k}">${t(k === 'today' ? 'Today' : 'Overdue')}</button>`)}
+            ${[['all','All'],['today','Today'],['overdue','Overdue'],['unscheduled','Unscheduled']].map(([key,name]) => html`<button class="chip ${f === key ? 'on' : ''}" aria-pressed="${String(f === key)}" data-act="task-filter" data-f="${key}">${name}</button>`)}
+          </div>
+          <div class="tool-other">
             <label class="tool-select">${icon('list',14)}${t('Filter')}<select aria-label="${t('Filter tasks')}" data-change="task-scope">
               ${options([...TASK_FILTERS.map(([k,l]) => [k,t(l)]), ...state.subjects.map(s => ['subject:'+s.id,s.name]), ...state.projects.filter(p => p.status !== 'archived').map(p => ['project:'+p.id,p.title]), ...state.exams.map(e => ['exam:'+e.id,e.title])], f)}</select></label>
             ${f !== 'done' ? html`<label class="tool-select">${icon('board',14)}${t('View')}<select aria-label="${t('Task view')}" data-change="task-view">${options([['date',t('List by date')],['subject',t('List by subject')],['priority',t('List by priority')],['board',t('Board')]], board ? 'board' : ui.tasks.group)}</select></label>` : ''}
+            ${!['all','today','overdue','unscheduled'].includes(f) ? html`<button class="active-scope" data-act="task-filter" data-f="all" aria-label="${t('Clear filter: {name}',{name:title})}"><span class="trunc">${title}</span>${icon('x',13)}</button>` : ''}
           </div>
-          ${f !== 'all' ? html`<button class="active-scope" data-act="task-filter" data-f="all" aria-label="${t('Clear filter: {name}',{name:title})}">${title}${icon('x',13)}</button>` : ''}
         </div>
         ${project ? projectHeader(project) : ''}
-        ${f === 'done' ? '' : html`<div>
+        ${f === 'done' ? '' : html`<div data-key="inline-task" ${selection ? raw('hidden') : ''}>
           <form class="quick" data-submit="inline-add" data-input="quick-parse" data-due="${defaults.due || ''}" data-subject="${defaults.subject || ''}" data-project="${defaults.project || ''}" data-exam="${defaults.exam || ''}">
             ${icon('plus', 18)}
             <input name="q" autocomplete="off" aria-label="Add a task" enterkeyhint="done" placeholder="${exam || project || subject ? t('Add a task to {name}…', { name: title }) : (innerWidth < 600 ? 'Add a task…' : t('Add a task — try “Essay draft fri 1h !!”'))}">
@@ -207,7 +442,10 @@ VIEWS.tasks = {
           </form>
           <div class="parsed" id="inline-parsed" data-keep></div>
         </div>`}
-        ${board ? taskBoard(list, studyBlocks) : groups.length ? groups.map(g => taskSection(g, { studyBlocks, noProject: !!project, noSubject: !!subject || ui.tasks.group === 'subject' }))
+        ${f === 'unscheduled' && list.length && !selection ? html`<p class="small muted work-empty-hint">${icon('calendar',16)}Choose a work day for tasks with no upcoming plan or study block.</p>` : ''}
+        ${selection ? taskSelectionBar(selectable, selection) : ''}
+        ${f === 'unscheduled' && !list.length ? html`<div class="card">${emptyState('calendar', 'All planned', 'Every open task has a work day or a study block.', html`<button class="btn sm" data-act="task-filter" data-f="all">All open tasks</button>`)}</div>`
+          : board ? taskBoard(list, studyBlocks, bookings, selection) : groups.length ? groups.map(g => taskSection(g, { studyBlocks, bookings, selection, noProject: !!project, noSubject: !!subject || ui.tasks.group === 'subject' }))
           : completed.length ? '' : html`<div class="card">${emptyState(f === 'done' ? 'check' : 'tasks', f === 'overdue' ? t('Nothing overdue') : f === 'done' ? t('Nothing completed yet') : t('No tasks here'), f === 'overdue' ? t('You are on top of everything.') : f === 'done' ? t('Finished tasks will collect here.') : t('Type a task above — dates, durations and priority are understood automatically.'))}</div>`}
         ${completed.length && !board ? taskSection({ key: 'done', label: t('Completed'), items: completed }, { noProject: !!project }) : ''}
       </div>
@@ -317,7 +555,13 @@ function completeTask(task, notify = true) {
 ON.change['task-scope'] = el => setTaskFilter(el.value);
 ON.change['task-view'] = el => setUI(u => { u.tasks.layout = el.value === 'board' ? 'board' : 'list'; if (el.value !== 'board') u.tasks.group = el.value; });
 ACT['task-filter'] = el => setTaskFilter(el.dataset.f);
-function setTaskFilter(filter) { ui.tasks._arg = ''; ui.tasks.filter = filter; if (filter === 'today') go('tasks/today'); else if (route.arg) go('tasks'); else requestRender(); }
+function setTaskFilter(filter) {
+  ui.tasks._arg = '';
+  ui.tasks.filter = filter;
+  if (filter === 'today' || filter === 'unscheduled') go('tasks/' + filter);
+  else if (route.arg) go('tasks');
+  else requestRender();
+}
 ACT['task-group'] = el => setUI(u => { u.tasks.group = el.dataset.g; u.tasks.layout = 'list'; });
 ACT['task-layout'] = el => setUI(u => { u.tasks.layout = el.dataset.l; });
 ACT['task-set'] = el => {
@@ -348,7 +592,7 @@ ACT['task-menu'] = el => {
   const task = byId(state.tasks, el.dataset.id); if (!task) return;
   openMenu(el, [
     { icon: 'layers', label: t('Duplicate'), fn: () => { const copy = newTask({ ...task, id: uid(), title: task.title + ' ' + t('(copy)'), status: 'todo', doneAt: 0, createdAt: Date.now(), steps: task.steps.map(s => ({ ...s, id: uid(), done: false })) }); commit(s => { s.tasks.push(copy); }); ui.taskOpen = copy.id; } },
-    { icon: 'calendar', label: t('Move to tomorrow'), fn: () => mutTask(x => setTaskField(x, 'due', addDays(todayStr(), 1))) },
+    { icon: 'calendar', label: t('Change deadline to tomorrow'), fn: () => mutTask(x => setTaskField(x, 'due', addDays(todayStr(), 1))) },
     { icon: 'cards', label: t('Log time manually'), fn: () => openLogModal({ taskId: task.id, subjectId: task.subjectId }) },
     '-',
     { icon: 'trash', label: t('Delete'), danger: true, fn: () => ACT['del-task'](el) },

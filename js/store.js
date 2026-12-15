@@ -2,10 +2,12 @@
 /* ───────────── state, persistence, undo ───────────── */
 
 /* ?sandbox keeps a throw-away copy (used by the automated tests) so real data is never touched */
-const SANDBOX = /[?&]sandbox\b/.test(location.search);
-const STORE_KEY = SANDBOX ? 'studyspace.orbit.sandbox' : 'studyspace.orbit.v1';
-const BACKUP_KEY = SANDBOX ? 'studyspace.orbit.sandbox.backups' : 'studyspace.orbit.backups';
-const APP_VERSION = '3.2';
+// An interactive sample is disposable and never opens the student's planner.
+const PREVIEW = new URLSearchParams(location.search).has('preview');
+const SANDBOX = PREVIEW || /[?&]sandbox\b/.test(location.search);
+const STORE_KEY = PREVIEW ? 'studyspace.orbit.preview' : SANDBOX ? 'studyspace.orbit.sandbox' : 'studyspace.orbit.v1';
+const BACKUP_KEY = PREVIEW ? STORE_KEY + '.backups' : SANDBOX ? 'studyspace.orbit.sandbox.backups' : 'studyspace.orbit.backups';
+const APP_VERSION = '4.0';
 
 const PALETTE = ['#7b6cff', '#3d8bff', '#16b8c9', '#2fbf71', '#9ccc3c', '#f2b92f', '#ff8a3d', '#ff5d5d', '#ff5c9a', '#c264ff', '#8a94ab', '#b08968'];
 const ACCENTS = { violet: '#7b6cff', blue: '#3d8bff', teal: '#14b8a6', green: '#2fbf71', orange: '#ff8a3d', pink: '#ff5c9a' };
@@ -71,6 +73,7 @@ function normalizeState(s) {
 }
 
 function loadState() {
+  if (PREVIEW) return;
   try {
     const rawStr = localStorage.getItem(STORE_KEY);
     if (rawStr) { state = normalizeState(JSON.parse(rawStr)); localSaved = true; }
@@ -83,6 +86,7 @@ function loadState() {
 
 let _saveTimer = 0;
 function saveNow() {
+  if (PREVIEW) return;
   const wasSavingOK = storageOK;
   clearTimeout(_saveTimer); _saveTimer = 0;
   try {
@@ -96,7 +100,7 @@ function saveNow() {
   }
   if (storageOK !== wasSavingOK || (typeof route !== 'undefined' && route.view === 'settings')) _renderHook();
 }
-function scheduleSave() { if (!_saveTimer) _saveTimer = setTimeout(saveNow, 250); }
+function scheduleSave() { if (!PREVIEW && !_saveTimer) _saveTimer = setTimeout(saveNow, 250); }
 
 /* One automatic snapshot per day, last 7 kept: a safety net the user never has to think about. */
 function dailyBackup() {
@@ -160,7 +164,12 @@ function applySettings() {
 /* cross-tab: another tab saved → adopt it */
 window.addEventListener('storage', e => {
   if (e.key !== STORE_KEY || !e.newValue) return;
-  try { state = normalizeState(JSON.parse(e.newValue)); applySettings(); _renderHook(); } catch (err) { /* ignore */ }
+  try {
+    state = normalizeState(JSON.parse(e.newValue));
+    undoStack.length = 0; // Snapshots predate the other tab's work.
+    applySettings();
+    _renderHook();
+  } catch (err) { /* Ignore unreadable updates. */ }
 });
 window.addEventListener('pagehide', () => { if (_saveTimer) saveNow(); });
 document.addEventListener('visibilitychange', () => { if (document.hidden && _saveTimer) saveNow(); });
@@ -311,25 +320,29 @@ function setTaskField(task, field, value) {
   task[field] = value;
 }
 /* toggles done; repeating tasks spawn their next occurrence */
+// Use the same recurrence rules for individual checkboxes and multi-task edits.
+function applyTaskStatus(s, id, done) {
+  let nextDue;
+  const task = byId(s.tasks, id); if (!task) return;
+  const toDone = done ?? task.status !== 'done';
+  if (toDone) {
+    task.status = 'done'; task.doneAt = Date.now();
+    nextDue = nextRepeatDate(task.due, task.repeat, task.repeatMonthDay);
+    if (nextDue) {
+      s.tasks.push(newTask({
+        title: task.title, subjectId: task.subjectId, projectId: task.projectId, priority: task.priority, est: task.est,
+        notes: task.notes, repeat: task.repeat, due: nextDue,
+        ...(task.repeat === 'monthly' ? { repeatMonthDay: task.repeatMonthDay || pd(isYmd(task.due) ? task.due : todayStr()).getDate() } : {}),
+        steps: task.steps.map(st => ({ id: uid(), title: st.title, done: false })),
+      }));
+      task.repeat = 'none';
+    }
+  } else { task.status = 'todo'; task.doneAt = 0; }
+  return nextDue;
+}
 function toggleTask(id, done) {
   let nextDue;
-  commit(s => {
-    const task = byId(s.tasks, id); if (!task) return;
-    const toDone = done ?? task.status !== 'done';
-    if (toDone) {
-      task.status = 'done'; task.doneAt = Date.now();
-      nextDue = nextRepeatDate(task.due, task.repeat, task.repeatMonthDay);
-      if (nextDue) {
-        s.tasks.push(newTask({
-          title: task.title, subjectId: task.subjectId, projectId: task.projectId, priority: task.priority, est: task.est,
-          notes: task.notes, repeat: task.repeat, due: nextDue,
-          ...(task.repeat === 'monthly' ? { repeatMonthDay: task.repeatMonthDay || pd(isYmd(task.due) ? task.due : todayStr()).getDate() } : {}),
-          steps: task.steps.map(st => ({ id: uid(), title: st.title, done: false })),
-        }));
-        task.repeat = 'none';
-      }
-    } else { task.status = 'todo'; task.doneAt = 0; }
-  });
+  commit(s => { nextDue = applyTaskStatus(s, id, done); });
   return nextDue;
 }
 /* urgency score used by "Up next" and the auto-planner */

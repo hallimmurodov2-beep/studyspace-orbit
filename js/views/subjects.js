@@ -54,6 +54,7 @@ function subjectPage(s) {
   const exams = upcomingExams().filter(e => e.subjectId === s.id);
   const grades = state.grades.filter(g => g.subjectId === s.id).sort((a, b) => b.date.localeCompare(a.date));
   const decks = state.decks.filter(d => d.subjectId === s.id);
+  const notes = state.notes.filter(n => n.subjectId === s.id).sort(noteOrder);
   const lessons = state.lessons.filter(l => l.subjectId === s.id).sort((a, b) => a.day - b.day || a.start.localeCompare(b.start));
   const tr = currentTerm(), gst = tr ? goalStatus(s.id, tr) : null, inTerm = tr && termOf(today) === tr && officialMark(s.id, tr.id) == null;
   const nextCls = subjectNextClass(s.id);
@@ -80,6 +81,16 @@ function subjectPage(s) {
       <section class="card pad"><div class="card-head"><h2 class="h2">${t('Tasks')}</h2><a class="btn sm ghost" href="#/tasks/subject/${s.id}">${t('Open in Tasks')}${icon('right', 14)}</a></div>
         ${tasks.length ? html`<div class="tasklist">${tasks.slice(0, 8).map(x => taskRow(x, { noSubject: true }))}</div>` : html`<div class="small muted" style="padding:4px 0 8px">${t('No open tasks for this subject.')}</div>`}
         <form class="quick inline" data-submit="inline-add" data-subject="${s.id}" style="margin-top:12px">${icon('plus', 17)}<input name="q" autocomplete="off" placeholder="${t('Add a task to {name}…', { name: s.name })}"></form>
+      </section>
+      <section class="card pad nb-subject-card">
+        <div class="card-head"><h2 class="h2">Notebook</h2>
+          <button class="btn sm soft" data-act="new-note" data-subject="${s.id}">${icon('plus',14)}New note</button>
+        </div>
+        ${notes.length ? html`<div class="col">
+          ${notes.slice(0,4).map(n => html`<a class="grade-item" href="#/${noteRoute(n.id)}">${icon(n.pinned ? 'pin' : 'note', 16, 'muted')}
+            <span class="grow trunc">${noteName(n)}</span><span class="tiny faint">${noteDate(n)}</span></a>`)}
+          ${notes.length > 4 ? html`<button class="btn sm ghost" data-act="subject-notes" data-subject="${s.id}">See all ${notes.length} notes ${icon('right',14)}</button>` : ''}
+        </div>` : html`<p class="small muted">Keep notes for ${s.name} here.</p>`}
       </section>
     </div>
     <div class="col" style="gap:18px">

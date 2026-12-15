@@ -2,16 +2,28 @@
 /* ───────────── app shell, router, command palette, shortcuts ───────────── */
 
 const NAV = [
-  ['today', 'Today', 'sun'], ['tasks', 'Tasks', 'tasks'], ['calendar', 'Calendar', 'calendar'], ['diary', 'Diary', 'diary'], ['focus', 'Focus', 'timer'],
-  'Learn',
-  ['cards', 'Flashcards', 'cards'], ['exams', 'Exams', 'exam'], ['grades', 'Grades', 'star'], ['subjects', 'Subjects', 'book'], ['edupage', 'EduPage', 'school'],
-  'Reflect',
-  ['insights', 'Insights', 'chart'],
+  'Plan',
+  ['today', 'Today', 'sun'], ['tasks', 'Tasks', 'tasks'], ['calendar', 'Calendar', 'calendar'], ['diary', 'Diary', 'diary'],
+  'Study',
+  ['focus', 'Focus', 'timer'], ['notes', 'Notebook', 'note'], ['cards', 'Flashcards', 'cards'], ['exams', 'Exams', 'exam'],
+  'Progress',
+  ['grades', 'Grades', 'star'], ['subjects', 'Subjects', 'book'], ['insights', 'Insights', 'chart'], ['edupage', 'EduPage', 'school'],
 ];
+const SECTION_KEYS = ['today', 'tasks', 'calendar', 'diary', 'focus', 'cards', 'exams', 'grades', 'subjects'];
 const NAV_VIEWS = NAV.filter(n => Array.isArray(n));
-const MOBILE_TABS = ['today', 'diary', 'tasks', 'grades'];      // what a school day needs within one thumb's reach
+const TAB_KEY = STORE_KEY + '.phone-tabs';
+const DEFAULT_TABS = ['today', 'diary', 'tasks', 'grades'];
+function readPhoneTabs() {
+  try {
+    const tabs = JSON.parse(localStorage.getItem(TAB_KEY));
+    if (Array.isArray(tabs) && tabs.length === 4 && tabs[0] === 'today' && new Set(tabs).size === 4 &&
+        tabs.every(name => NAV_VIEWS.some(n => n[0] === name))) return tabs;
+  } catch { /* Private browsing or an invalid preference. */ }
+  return DEFAULT_TABS.slice();
+}
+let phoneTabs = readPhoneTabs();
 
-const LOGO = raw(`<svg class="logo-mark" viewBox="0 0 32 32" fill="none"><defs><linearGradient id="lg" x1="4" y1="4" x2="28" y2="28" gradientUnits="userSpaceOnUse"><stop stop-color="var(--accent)"/><stop offset="1" stop-color="var(--accent-2)"/></linearGradient></defs><rect width="32" height="32" rx="10" fill="url(#lg)"/><circle cx="16" cy="16" r="8.2" stroke="#fff" stroke-opacity=".5" stroke-width="2"/><path d="M16 7.8a8.2 8.2 0 0 1 8.2 8.2" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/><circle cx="24.2" cy="16" r="2.6" fill="#fff"/><circle cx="16" cy="16" r="2.4" fill="#fff"/></svg>`);
+const LOGO = html`<span class="planet">${icon('orbit',29)}</span>`;
 const DEFS = raw('<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><linearGradient id="orbitGrad" x1="0" y1="0" x2="1" y2="1"><stop stop-color="var(--accent)"/><stop offset="1" stop-color="var(--accent-2)"/></linearGradient></defs></svg>');
 
 function navCount(view) {
@@ -62,6 +74,10 @@ function startOfflineShell() {
 }
 
 function workspaceNotice() {
+  if (PREVIEW) return html`<div class="sample-notice">
+    ${icon('eye', 18)}<span class="grow"><b>Sample week</b> <span>Changes reset on reload.</span></span>
+    <a class="btn sm" href="./index.html">Exit preview ${icon('arrow',14)}</a>
+  </div>`;
   if (!storageOK) return html`<div class="banner" role="alert"><div class="grow"><b>${t('Changes could not be saved on this device')}</b><div class="small muted">${t('Export a copy before you close this tab.')}</div></div>
     <button class="btn sm" data-act="export">${icon('download',15)}${t('Export backup')}</button></div>`;
   if (navigator.onLine === false) return html`<div class="banner info" role="status"><div class="grow"><b>${t('Working offline')}</b>
@@ -82,7 +98,7 @@ function shellHTML(v) {
   <button class="skip-link" data-act="skip-nav">Skip to content</button>
   <div class="shell ${sidebarHidden ? 'sidebar-hidden' : ''}" id="shell">
     <aside class="side" id="side" ${sidebarHidden ? raw('inert') : ''}>
-      <div class="side-brand"><a class="logo" href="#/today">${LOGO}<div class="logo-name">Studyspace<small>Orbit</small></div></a>${sidebarHidden ? '' : toggle}</div>
+      <div class="side-brand"><a class="logo" href="#/today">${LOGO}<div class="logo-name">Orbit<small>Studyspace</small></div></a>${sidebarHidden ? '' : toggle}</div>
       <nav class="nav" aria-label="Workspace">
         ${NAV.map(n => typeof n === 'string' ? html`<div class="nav-label">${t(n)}</div>` : html`
           <a class="nav-item ${route.view === n[0] ? 'active' : ''}" href="#/${n[0]}" ${route.view === n[0] ? raw('aria-current="page"') : ''} aria-label="${t(n[1])}" title="${t(n[1])}">${icon(n[2], 19)}<span>${t(n[1])}</span>${navCount(n[0])}</a>`)}
@@ -103,12 +119,12 @@ function shellHTML(v) {
     <div class="main">
       <header class="topbar ${scrollY > 6 ? 'scrolled' : ''}" id="topbar">
         ${sidebarHidden ? toggle : ''}
-        <a class="topbar-date hide-m" href="#/today" title="Go to Today">${icon('calendar', 17)}${fmtDate(todayStr(), 'long')}</a>
         <a href="#/today" class="only-m topbar-home" aria-label="Orbit home">${icon('orbit', 24)}Orbit</a>
         <div class="topbar-title">${t(v.title)}</div>
-        <div class="grow"></div>
-        ${Timer.active() ? html`<button class="btn sm soft ${sidebarHidden ? '' : 'only-m'}" data-act="go" data-to="focus">${icon('timer', 14)}<span data-clock class="num">${Timer.clock()}</span></button>` : ''}
         <button class="searchbtn" data-act="palette" aria-label="Search workspace">${icon('search', 16)}<span>${t('Search or jump to…')}</span><kbd>${/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘K' : 'Ctrl K'}</kbd></button>
+        <div class="grow"></div>
+        <a class="topbar-date hide-m" href="#/today" title="Go to Today">${icon('calendar', 17)}${fmtDate(todayStr(), 'long')}</a>
+        ${Timer.active() ? html`<button class="btn sm soft ${sidebarHidden ? '' : 'only-m'}" data-act="go" data-to="focus">${icon('timer', 14)}<span data-clock class="num">${Timer.clock()}</span></button>` : ''}
         <button class="btn icon ghost" data-act="toggle-theme" aria-label="${document.documentElement.dataset.theme === 'dark' ? 'Use light theme' : 'Use dark theme'}" title="${t('Toggle theme')}">${icon(document.documentElement.dataset.theme === 'dark' ? 'sun' : 'moon', 17)}</button>
         <button class="btn primary" data-act="new-menu" aria-label="New" aria-haspopup="menu">${icon('plus', 16)}<span class="hide-m">${t('New|button')}</span></button>
       </header>
@@ -117,8 +133,8 @@ function shellHTML(v) {
     ${ui.taskOpen && byId(state.tasks, ui.taskOpen) ? taskDrawer(byId(state.tasks, ui.taskOpen)) : ''}
     ${ui.classSheet && !ui.taskOpen ? classSheet() : ''}
     <nav class="tabbar" aria-label="Workspace">
-      ${MOBILE_TABS.map(name => { const n = NAV_VIEWS.find(x => x[0] === name); return html`<a class="tab ${route.view === name ? 'active' : ''}" href="#/${name}" ${route.view === name ? raw('aria-current="page"') : ''}>${icon(n[2], 22)}<span>${t(n[1])}</span></a>`; })}
-      <button class="tab ${MOBILE_TABS.includes(route.view) ? '' : 'active'}" data-act="more-menu" aria-haspopup="menu">${icon('menu', 22)}<span>${t('More')}</span></button>
+      ${phoneTabs.map(name => { const n = NAV_VIEWS.find(x => x[0] === name); return html`<a class="tab ${route.view === name ? 'active' : ''}" href="#/${name}" ${route.view === name ? raw('aria-current="page"') : ''}>${icon(n[2], 22)}<span>${t(n[1])}</span></a>`; })}
+      <button class="tab ${phoneTabs.includes(route.view) ? '' : 'active'}" data-act="more-menu" aria-haspopup="menu">${icon('menu', 22)}<span>${t('More')}</span></button>
     </nav>
   </div>`;
 }
@@ -265,6 +281,7 @@ function parseRoute() {
   }
   const day = pendingCalendarDraft?.date || (view === 'calendar' && validCalendarDate(next.arg) ? next.arg : '');
   const changed = next.view !== route.view;
+  const detailChanged = next.arg !== route.arg && ['subjects','cards','notes','settings'].includes(view);
   if (changed || next.arg !== route.arg || day) {
     rememberPlace(detailOrigin || capturePlace());
     detailOrigin = null;
@@ -276,6 +293,7 @@ function parseRoute() {
   }
   route = next;
   closeMenu();
+  if (detailChanged && !changed) window.scrollTo(0,0);
   if (changed) {
     ui.taskOpen = ''; ui.classSheet = null;
     if (next.view !== 'focus') ui.zen = false;
@@ -310,7 +328,7 @@ for (const type of ['input', 'change', 'submit', 'keydown']) {
 /* ── global actions ── */
 ACT['toggle-sidebar'] = () => {
   sidebarHidden = !sidebarHidden;
-  try { localStorage.setItem(SIDEBAR_KEY, sidebarHidden ? '1' : '0'); } catch { /* The control still works for this session. */ }
+  try { if (!PREVIEW) localStorage.setItem(SIDEBAR_KEY, sidebarHidden ? '1' : '0'); } catch { /* The control still works for this session. */ }
   requestRender();
   queueMicrotask(() => $('.sidebar-toggle')?.focus({ preventScroll: true }));
 };
@@ -325,15 +343,73 @@ ACT.palette = () => openPalette();
 ACT.shortcuts = () => openShortcuts();
 ACT['new-menu'] = el => openMenu(el, newItems());
 ACT['more-menu'] = el => openMenu(el, [
-  ...NAV_VIEWS.filter(n => !MOBILE_TABS.includes(n[0])).map(n => ({ icon: n[2], label: t(n[1]), fn: () => go(n[0]) })),
+  ...NAV_VIEWS.filter(n => !phoneTabs.includes(n[0])).map(n => ({ icon: n[2], label: t(n[1]), fn: () => go(n[0]) })),
   '-', { icon: 'settings', label: t('Settings'), fn: () => go('settings') },
+  { icon: 'brush', label: 'Edit tabs', fn: () => ACT['edit-tabs']() },
 ]);
+
+ACT['edit-tabs'] = () => {
+  let draft = phoneTabs.slice(), slot = 1;
+  openModal({
+    title: 'Phone shortcuts', cls: 'phone-tabs',
+    body: html`
+      <p class="muted small">Choose a tab, then pick the tool you want in its place. Today and More always stay in reach.</p>
+      <div class="tab-preview" role="group" aria-label="Tab to change">
+        <span>${icon('sun', 20)}${t('Today')}</span>
+        ${[1, 2, 3].map(i => html`<button type="button" data-slot="${i}"></button>`)}
+        <span>${icon('menu', 20)}${t('More')}</span>
+      </div>
+      <div class="tool-list" role="group" aria-label="Replacement tool">
+        ${NAV_VIEWS.slice(1).map(([key, label, ic]) => html`<button type="button" data-tool="${key}">${icon(ic, 18)}${t(label)}<span></span></button>`)}
+      </div>
+      <span class="sr-only" role="status"></span>`,
+    foot: html`<button type="button" class="btn ghost left" data-reset-tabs>Reset</button>
+      <button type="button" class="btn ghost" data-close>${t('Cancel')}</button>
+      <button class="btn primary">${t('Save')}</button>`,
+    onMount: scrim => {
+      function update() {
+        for (const b of scrim.querySelectorAll('[data-slot]')) {
+          const i = +b.dataset.slot, [, label, ic] = NAV_VIEWS.find(n => n[0] === draft[i]);
+          b.innerHTML = html`${icon(ic, 20)}<span>${t(label)}</span>`;
+          b.setAttribute('aria-pressed', String(i === slot));
+          b.setAttribute('aria-label', 'Tab ' + i + ', ' + t(label));
+        }
+        for (const b of scrim.querySelectorAll('[data-tool]')) {
+          const i = draft.indexOf(b.dataset.tool);
+          b.setAttribute('aria-pressed', String(i === slot));
+          b.querySelector('span').textContent = i > 0 ? i : '';
+        }
+        scrim.querySelector('[role=status]').textContent = 'Tab ' + slot + ' is ' + t(NAV_VIEWS.find(n => n[0] === draft[slot])[1]);
+      }
+      scrim.addEventListener('click', e => {
+        const b = e.target.closest('button');
+        if (!b) return;
+        if (b.dataset.slot) slot = +b.dataset.slot;
+        else if (b.dataset.tool) {
+          const other = draft.indexOf(b.dataset.tool);
+          if (other > 0) draft[other] = draft[slot];
+          draft[slot] = b.dataset.tool;
+        } else if (b.hasAttribute('data-reset-tabs')) { draft = DEFAULT_TABS.slice(); slot = 1; }
+        else return;
+        update();
+      });
+      update();
+    },
+    onSubmit: () => {
+      phoneTabs = draft;
+      try { if (!PREVIEW) localStorage.setItem(TAB_KEY, JSON.stringify(phoneTabs)); }
+      catch { toast('Shortcuts updated for this session only.'); }
+      requestRender();
+    },
+  });
+};
 ACT.undo = () => { if (!undo()) toast(t('Nothing to undo')); };
 ACT['quick-add'] = () => openQuickAdd();
 
 function newItems() {
   return [
     { icon: 'tasks', label: t('Task'), fn: () => openQuickAdd() },
+    { icon: 'note', label: 'Note', fn: () => ACT['new-note']() },
     { icon: 'calendar', label: t('Study block'), fn: () => openEventModal() },
     { icon: 'exam', label: t('Exam'), fn: () => openExamModal() },
     { icon: 'star', label: t('Grade'), fn: () => openGradeModal() },
@@ -342,36 +418,111 @@ function newItems() {
 }
 
 /* ── quick add (natural language) ── */
+function quickTaskFields(text, defaults = {}, edits = {}, smart = true) {
+  const p = smart ? parseQuick(text) : { title: text.trim(), repeat: 'none' };
+  const subjectId = edits.subjectId ?? (p.subjectId || defaults.subjectId || '');
+  // “Next class” can refer to a subject picked in the form as well as one in the title.
+  const next = /(?:^|\s)(?:for |by )?(?:the )?next (?:class|lesson)(?=\s|$)/i;
+  if (smart && subjectId !== p.subjectId && next.test(text)) {
+    p.due = parseQuick(text.replace(next, ' ')).due || nextLessonDate(subjectId);
+  }
+  const due = edits.due === 'lesson' ? nextLessonDate(subjectId) : edits.due ?? (p.due || defaults.due || '');
+  return {
+    ...defaults, title: p.title, subjectId, due, repeat: p.repeat,
+    priority: edits.priority ?? (p.priority || defaults.priority || 0),
+    est: edits.est ?? (p.est || defaults.est || 0),
+  };
+}
 function openQuickAdd(prefill = '', defaults = {}) {
+  const today = todayStr(), tomorrow = addDays(today, 1);
+  let edits = {};
+  const fields = f => quickTaskFields(f.q.value, defaults, edits, f.smart.checked);
   openModal({
-    title: t('New task'),
+    title: t('New task'), cls: 'capture',
     body: html`
-      <div class="quick">${icon('plus', 18)}<input name="q" autocomplete="off" value="${prefill}" placeholder="${t('e.g. Physics worksheet tomorrow 45m !!')}" autofocus></div>
-      <div class="parsed" id="qa-parsed"></div>
-      <div class="hint">${t('Just type it the way you would say it.')} <code>${t('tomorrow')}</code> <code>${t('fri')}</code> <code>15.11</code> <code>45m</code> <code>!!</code> <code>#${t('subject')}</code></div>`,
-    foot: html`<span class="left hint"><kbd>Enter</kbd> ${t('to add')}</span><button type="button" class="btn ghost" data-close>${t('Cancel')}</button><button class="btn primary">${t('Add task')}</button>`,
+      <div class="capture-entry">
+        <div class="quick">${icon('tasks', 19)}<input name="q" aria-label="Task title" autocomplete="off" value="${prefill}" placeholder="Physics lab tomorrow 30m !!" autofocus></div>
+        <div class="capture-options">
+          <label title="Recognise subject, date, time, priority and repetition from your title"><input type="checkbox" name="smart" checked> Detect details as I type</label>
+          <button type="button" data-reset-fields hidden>${icon('reset', 14)}Reset details</button>
+        </div>
+      </div>
+      <div class="capture-grid">
+        <label class="field"><span>${icon('book', 15)}Subject</span><select class="select" name="subjectId">${subjectOptions()}</select></label>
+        <label class="field"><span>${icon('calendar', 15)}Due date</span><input class="input" type="date" name="due" max="9999-12-31"></label>
+        <div class="capture-days" role="group" aria-label="Due date shortcuts">
+          ${[[today, 'Today'], [tomorrow, 'Tomorrow'], ['lesson', 'Next class'], ['', 'No date']].map(([day, label]) => html`<button type="button" data-capture-day="${day}">${label}</button>`)}
+        </div>
+        <label class="field"><span>${icon('clock', 15)}Estimate (min)</span><input class="input" type="number" name="est" inputmode="numeric" min="0" step="1" placeholder="Optional"></label>
+        <label class="field"><span>${icon('flag', 15)}Priority</span><select class="select" name="priority">${options(PRIORITY.map((label, i) => [i, label || 'None']), 0)}</select></label>
+      </div>
+      <div class="capture-preview" role="status" aria-atomic="true">
+        <strong data-preview-title></strong>
+        <div class="parsed" id="qa-parsed"></div>
+      </div>`,
+    foot: html`<span class="left hint hide-m"><kbd>Enter</kbd> ${t('to add')}</span><button type="button" class="btn ghost" data-close>${t('Cancel')}</button><button class="btn primary">${icon('plus', 15)}${t('Add task')}</button>`,
     onMount: scrim => {
-      const inp = scrim.querySelector('input[name=q]');
-      const upd = () => { $('#qa-parsed').innerHTML = inp.value.trim() ? parsedChips(parseQuick(inp.value)).map(String).join('') : ''; };
-      inp.addEventListener('input', upd); upd();
+      const f = $('form', scrim), days = $$('[data-capture-day]', f), reset = $('[data-reset-fields]', f);
+      const update = () => {
+        const p = fields(f), next = nextLessonDate(p.subjectId);
+        for (const key of ['subjectId', 'due', 'est', 'priority']) {
+          if (!(key in edits) || edits[key] === 'lesson') f[key].value = key === 'est' && !p.est ? '' : p[key];
+        }
+        for (const day of days) {
+          const value = day.dataset.captureDay;
+          if (value === 'lesson') {
+            day.hidden = !next;
+            day.title = next ? fmtDate(next, 'long') : '';
+          }
+          day.setAttribute('aria-pressed', String(value === (edits.due === 'lesson' && next ? 'lesson' : p.due)));
+        }
+        reset.hidden = !Object.keys(edits).length;
+        const title = $('[data-preview-title]', f), chips = $('#qa-parsed', f);
+        title.textContent = p.title || (f.q.value.trim() ? 'Add a title for your task' : 'Task preview');
+        title.classList.toggle('muted', !p.title);
+        chips.innerHTML = html`${parsedChips(p)}`;
+        if (!f.q.value && f.smart.checked && !chips.childElementCount) {
+          chips.textContent = 'Try “Friday” for the due date, “30m” for time or “!!” for priority.';
+        }
+        f.q.setCustomValidity('');
+      };
+      const change = e => {
+        const { name, value } = e.target;
+        if (name === 'subjectId' || name === 'due') edits[name] = value;
+        if (name === 'est' || name === 'priority') edits[name] = +value;
+        update();
+      };
+      f.addEventListener('input', change);
+      f.addEventListener('change', change);
+      for (const day of days) day.onclick = () => {
+        edits.due = day.dataset.captureDay;
+        f.due.value = edits.due === 'lesson' ? nextLessonDate(f.subjectId.value) : edits.due;
+        update();
+      };
+      reset.onclick = () => { edits = {}; update(); f.q.focus(); };
+      update();
     },
-    onSubmit: d => {
-      if (!d.q.trim()) return false;
-      addQuickTask(d.q, defaults);
+    onSubmit: (d, f) => {
+      const task = fields(f);
+      f.q.setCustomValidity(task.title ? '' : 'Give your task a title or turn off Detect details.');
+      if (!f.reportValidity()) return false;
+      saveQuickTask(task);
     },
   });
 }
-function addQuickTask(text, defaults = {}) {
-  const p = parseQuick(text);
-  if (!p.title) return null;
-  const task = newTask({ ...defaults, title: p.title, due: p.due || defaults.due || '', est: p.est || defaults.est || 0, priority: p.priority || defaults.priority || 0, subjectId: p.subjectId || defaults.subjectId || '', repeat: p.repeat });
+function addQuickTask(text, defaults) {
+  return saveQuickTask(quickTaskFields(text, defaults));
+}
+function saveQuickTask(fields) {
+  if (!fields.title) return null;
+  const task = newTask(fields);
   commit(s => { s.tasks.push(task); });
   toast(t('Task added'), { action: t('Open'), onAction: () => setUI(u => { u.taskOpen = task.id; }) });
   return task;
 }
 
 /* ── command palette ── */
-const PALETTE_SCOPES = ['All', 'Tasks', 'Exams', 'Cards', 'Calendar', 'Grades'];
+const PALETTE_SCOPES = ['All', 'Tasks', 'Exams', 'Cards', 'Calendar', 'Grades', 'Notes'];
 const searchText = value => String(value || '').normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase();
 
 function paletteIndex(includeRecords) {
@@ -383,6 +534,9 @@ function paletteIndex(includeRecords) {
   const acts = [
     ['timer', 'Start a focus session', () => Timer.requestFocus()],
     ['sparkles', 'Auto-plan my week', () => { go('calendar'); openAutoPlan(); }],
+    ['note', 'New note', () => ACT['new-note']()],
+    ['cards', 'Test yourself', () => openCardQuiz()],
+    ['calendar', 'Unscheduled tasks', () => go('tasks/unscheduled')],
     ['exam', 'New exam', () => openExamModal()],
     ['star', 'Add a grade', () => openGradeModal()],
     ['list', 'Paste timetable', () => { go('settings/timetable'); openTimetablePaste(); }],
@@ -410,15 +564,15 @@ function paletteIndex(includeRecords) {
       hint(done ? 'Completed task' : 'Task', subjName(x.subjectId), x.due && 'Due ' + day(x.due)),
       [x.notes, x.due, ...(x.steps || []).map(step => step.title)].join(' '));
   }
+  for (const x of state.notes) {
+    push('Notes','Notebook','note',x.title || 'Untitled note',() => go('notes/' + encodeURIComponent(x.id)),
+      hint(x.pinned ? 'Pinned note' : 'Note', subjName(x.subjectId),byId(state.projects,x.projectId)?.title), x.body);
+  }
   for (const x of state.projects) push('Tasks','Projects','folder',x.title,() => go('tasks/project/' + x.id),hint('Project',subjName(x.subjectId)),x.notes);
   for (const x of state.subjects) push('All','Subjects',x.icon || 'book',x.name,() => go('subjects/' + x.id),'Subject',x.shortName);
   for (const x of state.exams) {
     const subject = subjName(x.subjectId);
-    push('Exams','Exams','exam',x.title,() => {
-      if (x.date < todayStr()) ui.exams.past = true;
-      go('exams');
-      requestAnimationFrame(() => document.querySelector('[data-key="exam-' + CSS.escape(x.id) + '"]')?.scrollIntoView({ block: 'center' }));
-    },hint('Exam',subject,day(x.date)),hint(x.notes,x.date,x.room));
+    push('Exams','Exams','exam',x.title,() => showExam(x.id),hint('Exam',subject,day(x.date)),hint(x.notes,x.date,x.room));
     for (const topic of x.topics || []) push('Exams','Exam topics','note',topic.title,
       () => openTopicNote(x,topic),hint('Topic', x.title, subject),topic.studyNote);
   }
@@ -525,7 +679,7 @@ function openPalette() {
 
 function openShortcuts() {
   const mod = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl';
-  const rows = [[`${mod} K`, 'Search and command palette'], ['N', 'New task'], ['1 – 9', 'Jump between sections'], [`${mod} Z`, 'Undo last change'], ['Space', 'Start / pause the timer (Focus)'], ['Space · 1 2 3 4', 'Flip and grade a flashcard'], ['Esc', 'Close dialogs'], ['?', 'Show this list']];
+  const rows = [[`${mod} K`, 'Search and command palette'], ['N', 'New task'], ['B', 'Open Notebook'], ['Shift B', 'New note'], ['1 – 9', 'Jump between sections'], [`${mod} Z`, 'Undo last change'], ['Space', 'Start / pause the timer (Focus)'], ['Space · 1 2 3 4', 'Flip and grade a flashcard'], ['Esc', 'Close dialogs'], ['?', 'Show this list']];
   openModal({
     title: t('Keyboard shortcuts'), cls: 'narrow',
     body: html`<div class="col" style="gap:4px">${rows.map(([k, l]) => html`<div class="spread" style="padding:7px 0;border-bottom:1px solid var(--line)"><span>${t(l)}</span><kbd>${k}</kbd></div>`)}</div>`,
@@ -556,9 +710,10 @@ document.addEventListener('keydown', e => {
   if (ui.study) { if (studyKey(e)) e.preventDefault(); return; }
   if (e.key === '/') { e.preventDefault(); openPalette(); return; }
   if (e.key === 'n' || e.key === 'N') { e.preventDefault(); openQuickAdd(); return; }
+  if (e.key.toLowerCase() === 'b') { e.preventDefault(); if (e.shiftKey) ACT['new-note'](); else go('notes'); return; }
   if (e.key === '?') { openShortcuts(); return; }
   if (e.key === ' ' && route.view === 'focus' && !e.target.closest?.('button, a, [role=button]')) { e.preventDefault(); Timer.toggle(); return; }
-  if (/^[1-9]$/.test(e.key) && NAV_VIEWS[+e.key - 1]) { go(NAV_VIEWS[+e.key - 1][0]); return; }
+  if (/^[1-9]$/.test(e.key) && SECTION_KEYS[+e.key - 1]) { go(SECTION_KEYS[+e.key - 1]); return; }
   if (e.key === '0') go('insights');
 });
 
@@ -589,7 +744,7 @@ function boot() {
   clearExpiredEduTasks();
   loadReadingPlaces();
   /* index.html?demo opens straight into the sample workspace (nothing is saved until you change something) */
-  if (!state.profile.onboarded && /[?&]demo\b/.test(location.search)) {
+  if (!state.profile.onboarded && (PREVIEW || /[?&]demo\b/.test(location.search))) {
     const th = location.search.match(/[?&]theme=(light|dark)/);
     if (th) state.settings.theme = th[1];
     applySettings();
@@ -598,23 +753,29 @@ function boot() {
   }
   parseRoute();
   Timer.recover();
-  retryEduAlertStop();
-  resumeEduRead();
+  if (!PREVIEW) {
+    retryEduAlertStop();
+    resumeEduRead();
+  }
   render();
-  FileBackup.init();
-  Sync.init();
+  if (!PREVIEW) {
+    FileBackup.init();
+    Sync.init();
+  }
   /* coming back to the app: the linked backup file may have been changed on another computer meanwhile */
   document.addEventListener('visibilitychange', () => { if (!document.hidden && FileBackup.status === 'on') FileBackup.checkNewer(); });
   setInterval(checkReminder, 30000); setTimeout(checkReminder, 3000);
   /* a plan sent from Studyspace SAT on this same address */
-  setTimeout(checkPackInbox, 400);
-  addEventListener('focus', checkPackInbox);
-  addEventListener('storage', e => { if (e.key === PACK_INBOX && e.newValue) checkPackInbox(); });
+  if (!SANDBOX) {
+    setTimeout(checkPackInbox, 400);
+    addEventListener('focus', checkPackInbox);
+    addEventListener('storage', e => { if (e.key === PACK_INBOX && e.newValue) checkPackInbox(); });
+  }
   setInterval(() => {
     if (document.hidden) return;
     const day = todayStr();
     if (day !== _lastDay) { _lastDay = day; clearExpiredEduTasks(); requestRender(); return; }
-    if ((['today', 'calendar'].includes(route.view) || (route.view === 'tasks' && ui.tasks.filter === 'today')) && !modalStack.length && !ui.taskOpen) requestRender();
+    if ((['today', 'calendar'].includes(route.view) || (route.view === 'tasks' && ['today', 'unscheduled'].includes(ui.tasks.filter))) && !modalStack.length && !ui.taskOpen) requestRender();
   }, 30000);
   matchMedia('(prefers-color-scheme: light)').addEventListener('change', () => { applySettings(); requestRender(); });
   /* paper is white: print in the light theme whatever is on screen, then put the chosen theme back */

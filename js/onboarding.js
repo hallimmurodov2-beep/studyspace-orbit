@@ -9,19 +9,20 @@ function renderOnboarding() {
   const dots = html`<div class="onb-dots" role="img" aria-label="Step ${onb.step + 1} of 3">${[0, 1, 2].map(i => html`<i class="${i === onb.step ? 'on' : i < onb.step ? 'past' : ''}"></i>`)}</div>`;
   let body;
   if (onb.step === 0) body = html`
-    <h1 class="h1">${t('Welcome to Studyspace')}</h1>
-    <p class="muted intro-copy">${t('Plan your classes, track assignments and make time to study.')}</p>
+    <h1 class="h1">Welcome to Orbit</h1>
+    <p class="muted intro-copy">Plan your week, take class notes and turn them into quizzes.</p>
     <form class="onb-form" data-submit="onb-next">
-      <label class="field"><span>${t('What should we call you?')}</span><input class="input" name="name" value="${onb.name}" placeholder="${t('Your name')}" autofocus autocomplete="given-name"></label>
+      <label class="field"><span>${t('What should we call you?')}</span><input class="input" name="name" value="${onb.name}" placeholder="Your name (optional)" autofocus autocomplete="given-name"></label>
       <div class="form-grid">
         <label class="field"><span>${t('School')}</span><input class="input" name="school" value="${onb.school}"></label>
         <label class="field"><span>${t('Grade / year')}</span><input class="input" name="grade" value="${onb.grade}"></label>
       </div>
       <div class="spread" style="margin-top:4px">
-        ${Sync.available ? html`<button type="button" class="linkbtn small" data-act="sync-join">${t('Already use it on another device? Sync')}</button>` : html`<span></span>`}
+        ${Sync.available ? html`<button type="button" class="linkbtn small" data-act="sync-join">Sync another device</button>` : html`<span></span>`}
         <div class="seg">${[['light', 'sun'], ['dark', 'moon']].map(([k, ic]) => html`<button type="button" class="${document.documentElement.dataset.theme === k ? 'on' : ''}" aria-label="Use ${k} theme" aria-pressed="${String(document.documentElement.dataset.theme === k)}" data-act="onb-theme" data-v="${k}">${icon(ic, 15)}</button>`)}</div>
       </div>
       <button class="btn primary lg" style="margin-top:8px">${t('Continue')}${icon('arrow', 16)}</button>
+      <a class="btn ghost explore-sample" href="?preview&theme=${document.documentElement.dataset.theme}#/today" target="_blank" rel="noopener">${icon('eye',17)}Try a sample week</a>
     </form>`;
   else if (onb.step === 1) body = html`
     <h1 class="h1">${t('Which subjects do you take?')}</h1>
@@ -45,7 +46,7 @@ function renderOnboarding() {
     </div>
     <button class="btn ghost" data-act="onb-back">${icon('left', 15)}${t('Back')}</button>`;
   morph($('#app'), html`${DEFS}<main class="onb"><div class="onb-frame">
-    <div class="onb-scene"><div class="onb-logo">${LOGO}Studyspace</div></div>
+    <div class="onb-scene"><div class="onb-logo">${LOGO}Studyspace Orbit</div></div>
     <div class="onb-card" data-key="onb-${onb.step}">${dots}${body}</div>
   </div></main>`);
 }
