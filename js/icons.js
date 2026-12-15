@@ -2,6 +2,10 @@
 /* ───────────── icon set (24×24, stroke) ───────────── */
 
 const ICONS = {
+  bag: '<path d="M9 5V4a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v1M7 21h10a3 3 0 0 0 3-3v-7a6 6 0 0 0-6-6h-4a6 6 0 0 0-6 6v7a3 3 0 0 0 3 3Z"/><rect x="7" y="12" width="10" height="6" rx="2"/><path d="M14 12v2M11 8.5h2"/>',
+  link: '<path d="M8.3 10.5 6 12.8a4.3 4.3 0 0 0 6.1 6.1l3-3a4.3 4.3 0 0 0 0-6.1M15.7 13.5l2.3-2.3a4.3 4.3 0 0 0-6.1-6.1l-3 3a4.3 4.3 0 0 0 0 6.1"/>',
+  outbound: '<path d="M7 17 18 6M7 6h11v11"/>',
+  landscape: '<rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="9.5" r="1.6"/><path d="m4 18 4-4 2.5 2 6-6 4.5 5"/>',
   school: '<path d="M3 21V8l9-5 9 5v13H3Zm6 0v-6h6v6M7 10v1m5-1v1m5-1v1"/>',
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M2.5 12h2M19.5 12h2M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/>',
   sidebar: '<rect x="2.5" y="4" width="19" height="16" rx="3"/><path d="M9 4v16"/><path class="sidebar-arrow" d="m16.5 9-3 3 3 3"/>',

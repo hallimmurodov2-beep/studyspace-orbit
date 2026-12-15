@@ -42,7 +42,7 @@ function dayOrbit(date) {
 
 function greeting() {
   const h = new Date().getHours();
-  const g = h < 5 ? 'Still up' : h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening';
+  const g = h < 5 ? 'Welcome back' : h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening';
   const name = (state.profile.name || '').trim().split(' ')[0];
   return name ? `${t(g)}, ${name}` : t(g);
 }
@@ -159,7 +159,9 @@ function upNext(slot, session) {
   }
   const why = fixed ? t('Scheduled now') : isOverdue(task) ? t('Overdue') : task.due === todayStr() ? t('Due today') : task.status === 'doing' ? t('In progress') : task.planned === todayStr() ? t('Planned today') : t('On today’s schedule');
   const step = task.steps.find(item => !item.done && item.title);
-  const lengths = [...new Set([10, state.settings.focusMin, 45])].sort((a,b) => a - b);
+  // Show a usable session length even when a class starts in a few minutes.
+  const cap = Math.min(slot.available, fixed && left ? left : Infinity);
+  const lengths = [...new Set([10, state.settings.focusMin, 45].map(n=>Math.min(n,cap)))].sort((a,b) => a - b);
   return html`<div class="upnext stack session-pick">
     <div class="session-heading"><span class="session-label">${icon('timer',15)}Next up</span>
       <span class="session-reason">${why}</span></div>
@@ -169,7 +171,7 @@ function upNext(slot, session) {
     ${step ? html`<div class="session-step">${icon('list', 15)}<span class="trunc">${step.title}</span></div>` : ''}
     <div class="session-budget" role="group" aria-label="Time available for this session">
       <span>Time available</span><div class="budget-options">
-      ${lengths.map(n => html`<button type="button" data-act="today-budget" data-budget="${n}" aria-pressed="${String(budget === n)}">${n} min</button>`)}
+      ${lengths.map(n => html`<button type="button" data-act="today-budget" data-budget="${n}" aria-pressed="${String(Math.min(budget,cap) === n)}">${n} min</button>`)}
       </div>
     </div>
     <div class="session-actions">
@@ -307,7 +309,10 @@ function dailySchedule(today, slot) {
         <button class="btn sm" data-act="day-block" data-date="${selected}">${icon('plus',14)}Study block</button>
       </div>` : ''}
     </div>
-    <a class="open-calendar" href="#/calendar/${selected}">${icon('calendar',16)}Open in Calendar${icon('arrow',16)}</a>
+    <div class="schedule-actions">
+      <a href="#/calendar/${selected}">${icon('calendar',16)}Open day</a>
+      <a href="#/calendar/month/${selected}">Month view${icon('right',15)}</a>
+    </div>
   </section>`;
 }
 ACT['browse-day'] = el => setUI(u => {
@@ -319,7 +324,29 @@ ACT['day-task'] = el => openQuickAdd('', { due: el.dataset.date });
 ACT['day-block'] = el => openEventModal({ date: el.dataset.date });
 ACT['jump-exam'] = el => showExam(el.dataset.id);
 
+const scenes = { valley:'Valley', desk:'Study desk', quiet:'Quiet' };
+function currentScene() { return Object.hasOwn(scenes, state.settings.scene) ? state.settings.scene : 'valley'; }
+function chooseScene() {
+  openModal({
+    title:'Today’s backdrop',
+    body: html`<div class="scene-options">${Object.entries(scenes).map(([key, label]) => html`
+      <button type="button" data-scene-choice="${key}" aria-pressed="${String(currentScene()===key)}">
+        <span class="scene-sample"></span><b>${label}</b>${icon('check',15)}
+      </button>`)}</div>
+      <p class="hint">Valley and Study desk change with the time of day. Quiet keeps a plain background.</p>`,
+    onMount: (root,entry) => {
+      root.querySelectorAll('[data-scene-choice]').forEach(b => b.onclick = () => {
+        commit(s=>{ s.settings.scene = b.dataset.sceneChoice; },{noUndo:true});
+        closeModal(entry);
+      });
+      root.querySelector('[aria-pressed=true]').setAttribute('autofocus','');
+    }
+  });
+}
+ACT['choose-scene'] = chooseScene;
+
 function studyShelf() {
+  const mistakes = quizMistakeCount();
   const notes = state.notes.slice().sort((a,b) => Number(!!b.pinned) - Number(!!a.pinned) || b.updatedAt - a.updatedAt).slice(0,3);
   const due = dueCount();
   return html`<section class="card pad study-shelf" id="today-study" tabindex="-1">
@@ -330,6 +357,7 @@ function studyShelf() {
       ${state.cards.length ? html`<button data-act="quiz-start">${icon('zap',19)}Test yourself</button>`
         : html`<a href="#/focus">${icon('timer',19)}Start focus</a>`}
     </div>
+    ${mistakes ? html`<button class="shelf-note" data-act="quiz-mistakes">${icon('reset',16)}<span class="grow">Review ${nt(mistakes,'missed question','missed questions')}</span>${icon('right',16)}</button>` : ''}
     <div class="spread shelf-label"><a class="h3" href="#/notes">Notebook ${icon('right',14)}</a><button class="btn icon sm ghost" aria-label="New note" title="New note" data-act="new-note">${icon('plus',17)}</button></div>
     ${notes.length ? notes.map(n => html`<a class="shelf-note" href="#/notes/${encodeURIComponent(n.id)}">${icon('note',16)}
       <span class="grow trunc">${n.title || 'Untitled note'}</span>${n.pinned ? icon('pin',13) : ''}</a>`)
@@ -375,17 +403,22 @@ VIEWS.today = {
     </div>
 
     ${fileBackupBanner()}
-    <div class="today-grid">
-      <div class="col day-main">
+    <div class="day-stage" data-scene="${currentScene()}">
         <section class="card orbit-card today-brief ${slot.now >= 360 && slot.now < 1080 ? 'daylight' : ''}" aria-label="${slot.cur?.kind === 'lesson' ? 'Current class' : 'Next study session'}">
+          <button type="button" data-act="choose-scene" class="change-scene" aria-label="Change backdrop" title="Change backdrop">${icon('landscape',18)}</button>
           ${nextSession || html`<div class="upnext stack class-brief">${nowPanel(agenda, slot)}</div>`}
         </section>
-        <div class="jump-row">
+    </div>
+    <div class="jump-row">
           <button data-act="new-note" data-subject="${slot.cur?.subjectId || ''}">${icon('pen',16)}${slot.cur?.kind === 'lesson' ? 'Class note' : 'New note'}</button>
           <button data-act="today-schedule">${icon('calendar',16)}Schedule</button>
           ${state.cards.length ? html`<button data-act="quiz-start">${icon('zap',16)}Quiz</button>`
             : html`<button data-act="new-card">${icon('cards',16)}New card</button>`}
-        </div>
+          <button data-act="go" data-to="bag">${icon('bag',18)}School bag</button>
+          <button class="hide-m" data-act="go" data-to="calendar/month/${today}">${icon('calendar',17)}Month view</button>
+    </div>
+    <div class="today-grid">
+      <div class="col day-main">
         ${slot.next && !slot.cur && !slot.tooShort ? html`<button class="next-mobile" data-act="${slot.next.kind === 'lesson' ? 'open-class' : 'edit-event'}" data-date="${today}" data-id="${slot.next.id}">
           ${icon('clock',17)}<span class="grow trunc"><b>${slot.next.start}</b> · ${slot.next.title}${slot.next.room ? ' · Room ' + slot.next.room : ''}</span>${icon('right',16)}
         </button>` : ''}
@@ -403,6 +436,7 @@ VIEWS.today = {
           <form class="quick inline" data-submit="inline-add" data-due="${today}" style="margin-top:12px">${icon('plus', 17)}<input name="q" aria-label="Add a task for today" autocomplete="off" placeholder="${t('Add a task for today…')}"><button class="btn icon sm primary" aria-label="Save task">${icon('arrow', 16)}</button></form>
         </section>
 
+        ${bagPreview()}
         ${unplanned ? html`<a class="arrange-work" href="#/tasks/unscheduled">${icon('inbox',18)}<span class="grow">${nt(unplanned,'task without a plan','tasks without a plan')}</span>Choose dates ${icon('right',15)}</a>` : ''}
         ${exams.length ? html`<section class="card pad">
           <div class="card-head"><h2 class="h2">${t('Exams ahead')}</h2><a class="btn sm ghost" href="#/exams">${t('All')}${icon('right', 14)}</a></div>

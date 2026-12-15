@@ -3,7 +3,7 @@
 
 const NAV = [
   'Plan',
-  ['today', 'Today', 'sun'], ['tasks', 'Tasks', 'tasks'], ['calendar', 'Calendar', 'calendar'], ['diary', 'Diary', 'diary'],
+  ['today', 'Today', 'sun'], ['tasks', 'Tasks', 'tasks'], ['calendar', 'Calendar', 'calendar'], ['diary', 'Diary', 'diary'], ['bag', 'School bag', 'bag'],
   'Study',
   ['focus', 'Focus', 'timer'], ['notes', 'Notebook', 'note'], ['cards', 'Flashcards', 'cards'], ['exams', 'Exams', 'exam'],
   'Progress',
@@ -193,8 +193,9 @@ const readingKey = STORE_KEY + '.reading';
 let detailOrigin = null, detailTrigger = null;
 let restoreView = false;
 function readingContext() {
+  if (route.view === 'bag') return 'bag/' + route.arg;
   if (route.view === 'diary') return 'diary/' + diaryWeek() + (ui.diary.mode === 'homework' ? '/homework/' + (ui.diary.day || 'week') : '');
-  if (route.view === 'calendar') return 'calendar/' + (ui.cal.anchor || todayStr()) + (ui.cal.single ? '/day' : '');
+  if (route.view === 'calendar') return 'calendar/' + (ui.cal.anchor || todayStr()) + (ui.cal.month ? '/month' : ui.cal.single ? '/day' : '');
   if (route.view === 'tasks') return 'tasks/' + ui.tasks.filter + '/' + ui.tasks.layout + '/' + ui.tasks.group;
   return '';
 }
@@ -246,7 +247,7 @@ window.addEventListener('pagehide', () => {
   rememberPlace(detailOrigin || capturePlace());
   try {
     sessionStorage.setItem(readingKey, JSON.stringify({ day: todayStr(), places: [...readingPlaces],
-      diary: ui.diary.anchor, diaryMode: ui.diary.mode, diaryDay: ui.diary.day, calendar: ui.cal.anchor, single: ui.cal.single, filter: ui.tasks.filter, layout: ui.tasks.layout, group: ui.tasks.group }));
+      diary: ui.diary.anchor, diaryMode: ui.diary.mode, diaryDay: ui.diary.day, calendar: ui.cal.anchor, single: ui.cal.single, month: ui.cal.month, filter: ui.tasks.filter, layout: ui.tasks.layout, group: ui.tasks.group }));
   } catch { /* A private tab can still remember positions while open. */ }
 });
 function loadReadingPlaces() {
@@ -259,6 +260,7 @@ function loadReadingPlaces() {
     ui.diary.day = isYmd(saved.diaryDay) ? saved.diaryDay : '';
     ui.cal.anchor = saved.calendar;
     ui.cal.single = saved.single === true;
+    ui.cal.month = saved.month === true;
     Object.assign(ui.tasks, { filter: saved.filter, layout: saved.layout, group: saved.group });
   } catch { /* Start with the default view. */ }
 }
@@ -279,15 +281,22 @@ function parseRoute() {
   } else {
     try { next.arg = decodeURIComponent(arg); } catch { /* Render the base view. */ }
   }
+  const month = view === 'calendar' && (next.arg === 'month' || next.arg.startsWith('month/'));
+  const monthDate = month && next.arg.slice(6);
   const day = pendingCalendarDraft?.date || (view === 'calendar' && validCalendarDate(next.arg) ? next.arg : '');
   const changed = next.view !== route.view;
-  const detailChanged = next.arg !== route.arg && ['subjects','cards','notes','settings'].includes(view);
+  const detailChanged = next.arg !== route.arg && ['subjects','cards','notes','settings','bag'].includes(view);
   if (changed || next.arg !== route.arg || day) {
     rememberPlace(detailOrigin || capturePlace());
     detailOrigin = null;
     restoreView = true;
   }
-  if (day) {
+  if (month) {
+    ui.cal.month = true;
+    ui.cal.single = false;
+    ui.cal.anchor = monthDate && validCalendarDate(monthDate) ? monthDate : todayStr();
+  } else if (day) {
+    ui.cal.month = false;
     ui.cal.anchor = day;
     ui.cal.single = true;
   }
@@ -295,6 +304,7 @@ function parseRoute() {
   closeMenu();
   if (detailChanged && !changed) window.scrollTo(0,0);
   if (changed) {
+    finishTaskEdit();
     ui.taskOpen = ''; ui.classSheet = null;
     if (next.view !== 'focus') ui.zen = false;
     if (next.view !== 'cards') ui.study = null;
@@ -333,7 +343,13 @@ ACT['toggle-sidebar'] = () => {
   queueMicrotask(() => $('.sidebar-toggle')?.focus({ preventScroll: true }));
 };
 ACT['skip-nav'] = () => { $('main').focus({ preventScroll: true }); window.scrollTo(0, 0); };
-ACT.go = el => go(el.dataset.to);
+ACT.go = el => {
+  if (el.dataset.to === 'focus' && route.view === 'focus') {
+    $('.focus-stage')?.scrollIntoView({block:'start',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth'});
+    return;
+  }
+  go(el.dataset.to);
+};
 ACT['toggle-theme'] = () => {
   const cur = document.documentElement.dataset.theme;
   commit(s => { s.settings.theme = cur === 'dark' ? 'light' : 'dark'; }, { noUndo: true });
@@ -412,6 +428,7 @@ function newItems() {
     { icon: 'note', label: 'Note', fn: () => ACT['new-note']() },
     { icon: 'calendar', label: t('Study block'), fn: () => openEventModal() },
     { icon: 'exam', label: t('Exam'), fn: () => openExamModal() },
+    { icon: 'link', label: 'Study link', fn: () => editResource(null, route.view === 'subjects' ? route.arg : '') },
     { icon: 'star', label: t('Grade'), fn: () => openGradeModal() },
     { icon: 'cards', label: t('Flashcard'), fn: () => openCardModal() },
   ];
@@ -522,7 +539,7 @@ function saveQuickTask(fields) {
 }
 
 /* ── command palette ── */
-const PALETTE_SCOPES = ['All', 'Tasks', 'Exams', 'Cards', 'Calendar', 'Grades', 'Notes'];
+const PALETTE_SCOPES = ['All', 'Tasks', 'Exams', 'Cards', 'Calendar', 'Grades', 'Notes', 'Links'];
 const searchText = value => String(value || '').normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase();
 
 function paletteIndex(includeRecords) {
@@ -534,6 +551,10 @@ function paletteIndex(includeRecords) {
   const acts = [
     ['timer', 'Start a focus session', () => Timer.requestFocus()],
     ['sparkles', 'Auto-plan my week', () => { go('calendar'); openAutoPlan(); }],
+    ['calendar', 'Month view', () => go('calendar/month/' + todayStr())],
+    ['link', 'Save study link', () => editResource()],
+    ['bag', 'Pack for the next school day', () => go('bag')],
+    ['cards', 'Review quiz mistakes', () => openQuizMistakes()],
     ['note', 'New note', () => ACT['new-note']()],
     ['cards', 'Test yourself', () => openCardQuiz()],
     ['calendar', 'Unscheduled tasks', () => go('tasks/unscheduled')],
@@ -544,6 +565,7 @@ function paletteIndex(includeRecords) {
     ['layers', 'Enter report card marks', () => { go('grades'); openTermMarks(); }],
     ['cards', 'New flashcard', () => openCardModal()],
     ['calendar', 'New study block', () => openEventModal()],
+    ['landscape', 'Change today’s backdrop', chooseScene],
     ['moon', 'Toggle light / dark theme', () => ACT['toggle-theme']()],
     ['download', 'Export backup', () => exportBackup()],
     ['folder', 'Save to a file automatically', () => go('settings/data')],
@@ -563,6 +585,9 @@ function paletteIndex(includeRecords) {
     push('Tasks',group,done ? 'check' : 'tasks',x.title,() => setUI(u => { u.taskOpen = x.id; }),
       hint(done ? 'Completed task' : 'Task', subjName(x.subjectId), x.due && 'Due ' + day(x.due)),
       [x.notes, x.due, ...(x.steps || []).map(step => step.title)].join(' '));
+  }
+  for (const x of state.resources) {
+    push('Links', 'Study links', 'link', x.title, () => editResource(x), hint(subjName(x.subjectId), new URL(x.url).hostname), x.url);
   }
   for (const x of state.notes) {
     push('Notes','Notebook','note',x.title || 'Untitled note',() => go('notes/' + encodeURIComponent(x.id)),
@@ -700,7 +725,7 @@ document.addEventListener('keydown', e => {
     if (modalStack.length) { closeModal(); return; }
     if (ui.zen) { ACT.zen(); return; }
     if (ui.study) { ACT['study-exit'](); return; }
-    if (ui.taskOpen) { setUI(u => { u.taskOpen = ''; }); return; }
+    if (ui.taskOpen) { ACT['close-task'](); return; }
     if (ui.classSheet) { setUI(u => { u.classSheet = null; }); return; }
     return;
   }

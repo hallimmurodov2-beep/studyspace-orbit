@@ -114,6 +114,7 @@ function closeMenu(restoreFocus = false) {
   if (restoreFocus === true && anchor.isConnected) anchor.focus({ preventScroll: true });
 }
 function openMenu(anchor, items) {
+  if (_menuAnchor === anchor) return closeMenu(true);
   closeMenu();
   const el = document.createElement('div');
   const directory = anchor.dataset.act === 'more-menu';
@@ -149,14 +150,24 @@ function openMenu(anchor, items) {
   el.addEventListener('keydown', e => {
     if (e.key === 'Tab') { closeMenu(true); return; }
     const i = buttons.indexOf(document.activeElement);
-    const step = directory ? 2 : 1;
-    const to = { ArrowDown: i + step, ArrowUp: i - step, Home: 0, End: buttons.length - 1,
+    // The phone menu ends with a two-button row. Follow the nearest column.
+    const vertical = direction => {
+      if (!directory || i < 0) return i + direction;
+      const rows = [...new Set(buttons.map(b => b.offsetTop))];
+      const from = rows.indexOf(buttons[i].offsetTop);
+      const top = rows[(from + direction + rows.length) % rows.length];
+      const center = b => b.offsetLeft + b.offsetWidth / 2;
+      const distance = b => Math.abs(center(b) - center(buttons[i]));
+      const row = buttons.filter(b => b.offsetTop === top);
+      return buttons.indexOf(row.reduce((a,b) => distance(a) <= distance(b) ? a : b));
+    };
+    const to = { ArrowDown: vertical(1), ArrowUp: vertical(-1), Home: 0, End: buttons.length - 1,
       ...(directory ? { ArrowLeft: i - 1, ArrowRight: i + 1 } : {}) }[e.key];
     if (typeof to === 'number') { e.preventDefault(); focusItem(to); }
   });
   focusItem(0);
 }
-document.addEventListener('mousedown', e => { if (_menuEl && !_menuEl.contains(e.target)) closeMenu(); }, true);
+document.addEventListener('mousedown', e => { if (_menuEl && !_menuEl.contains(e.target) && !_menuAnchor.contains(e.target)) closeMenu(); }, true);
 window.addEventListener('scroll', e => { if (_menuEl && e.target !== _menuEl) closeMenu(); }, true);
 window.addEventListener('resize', closeMenu);
 

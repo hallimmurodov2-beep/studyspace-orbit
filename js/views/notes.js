@@ -92,24 +92,28 @@ function noteEditor(n) {
     </footer>
   </article>`;
 }
+function refreshNoteField(current) {
+  // The shared renderer leaves focused fields untouched. Note input already
+  // commits synchronously, so a differing value here came from outside it.
+  const el = document.activeElement;
+  if (current && ['focus-pad', 'note-field'].includes(el?.dataset.input) && el.dataset.id === current.id) {
+    const text = String(current[el.dataset.field] ?? '').replace(/\r\n?/g, '\n');
+    if (text !== el.value) {
+      const { selectionStart: start, selectionEnd: end, selectionDirection: direction } = el;
+      const atEnd = start === end && end === el.value.length;
+      el.value = text;
+      el.setSelectionRange(atEnd ? text.length : start, atEnd ? text.length : end, direction);
+    }
+  }
+}
+
 VIEWS.notes = {
   title: 'Notebook', icon: 'note',
   render(arg) {
     if (notebook.subject && !subjectOf(notebook.subject)) notebook.subject = '';
     const list = noteResults();
     const current = arg ? byId(state.notes, arg) || (notebook.draft?.id === arg && notebook.draft) : list[0];
-    // The shared renderer leaves focused fields untouched. Note input already
-    // commits synchronously, so a differing value here came from outside it.
-    const el = document.activeElement;
-    if (el?.dataset.input === 'note-field' && el.dataset.id === current?.id) {
-      const text = String(current[el.dataset.field] ?? '').replace(/\r\n?/g, '\n');
-      if (text !== el.value) {
-        const { selectionStart: start, selectionEnd: end, selectionDirection: direction } = el;
-        const atEnd = start === end && end === el.value.length;
-        el.value = text;
-        el.setSelectionRange(atEnd ? text.length : start, atEnd ? text.length : end, direction);
-      }
-    }
+    refreshNoteField(current);
     return html`<div class="page-head nb-head">
       ${arg ? html`<a class="btn ghost only-m" href="#/notes">${icon('left',15)}All notes</a>` : ''}
       <div class="${arg ? 'hide-m' : ''}"><h1 class="h1">Notebook</h1>
@@ -155,13 +159,13 @@ ACT['note-preview'] = () => { notebook.editing = ''; requestRender(); };
 // Commit immediately so navigation, backup and sync see each change. Group a run of
 // typing into one app-level undo entry. Native text undo is never intercepted.
 let noteSaveStatus;
-function changeNote(id, changes, field = '') {
-  const note = byId(state.notes, id) || (notebook.draft?.id === id && notebook.draft);
+function changeNote(id, changes, field = '', draft = notebook.draft) {
+  const note = byId(state.notes, id) || (draft?.id === id && draft);
   if (!note) return;
   const now = Date.now(), prev = notebook.lastEdit;
   const grouped = !!field && prev?.note === note && prev.field === field && now - prev.at < 1400 && prev.at === state.updatedAt;
   commit(s => {
-    if (note === notebook.draft) { s.notes.push(note); notebook.draft = null; }
+    if (note === draft) { s.notes.push(note); if (note === notebook.draft) notebook.draft = null; }
     Object.assign(note, changes, { updatedAt: now });
   }, { noUndo: grouped });
   notebook.lastEdit = { note, field, at: state.updatedAt, saveTimer: _saveTimer };
@@ -178,10 +182,11 @@ window.addEventListener('storage', event => {
   const edit = notebook.lastEdit;
   if (event.key !== STORE_KEY || !event.newValue || !_saveTimer || edit?.saveTimer !== _saveTimer) return;
   const local = edit.note;
-  if (route.view !== 'notes' || route.arg !== local.id || notebook.editing !== local.id) return;
+  if (!(route.view === 'notes' && route.arg === local.id && notebook.editing === local.id) && !local.focusKey) return;
   const incoming = byId(state.notes, local.id);
   if (incoming?.body === local.body && incoming?.title === local.title) return;
   const copy = { ...local, id: uid(), title: noteName(local) + ' (copy)', updatedAt: Date.now() };
+  delete copy.focusKey;
   commit(s => s.notes.push(copy), { noUndo: true });
   notebook.lastEdit = null;
   toast(t('This note changed in another tab. Your edits are in a copy.'), {

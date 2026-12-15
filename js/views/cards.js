@@ -43,6 +43,7 @@ function decksHome() {
         <button class="btn ${due ? '' : 'primary'} lg" data-act="quiz-start">${icon('target', 17)}${t('Test yourself')}</button>
         ${due ? html`<button class="btn primary lg" data-act="study" data-deck="">${icon('play', 15)}${t('Study now')}</button>` : ''}
       </div>
+      ${quizActivity()}
   </section>` : ''}
   <h2 class="h2 decks-heading">${t('Your decks')} <span class="num muted">${state.decks.length}</span></h2>
   <div class="deck-grid">${state.decks.map(d => {
@@ -94,6 +95,7 @@ function deckPage(deck) {
     </div>
     ${masteryBar(st)}${masteryLegend(st, deck.id)}
     ${st.total && !n && st.fresh ? html`<div class="row small muted" style="margin-top:12px"><span class="grow">${t('Today’s new-card allowance is used up. Want more?')}</span><button class="btn sm soft" data-act="study-ahead" data-deck="${deck.id}">${t('Study 10 more new cards')}</button></div>` : ''}
+    ${quizActivity(deck.id)}
   </section>
   <div class="practice-tools">
     <div class="quick">${icon('search', 16)}<input type="search" value="${query}" aria-label="Search cards in this deck" placeholder="${t('Search cards…')}" data-input="cards-q" data-key="search-${deck.id}"></div>
@@ -361,8 +363,8 @@ ACT['deck-menu'] = el => {
   const deck = byId(state.decks, el.dataset.id); if (!deck) return;
   openMenu(el, [
     { icon: 'edit', label: t('Rename / change subject'), fn: () => openDeckModal(deck) },
-    { icon: 'reset', label: t('Reset progress'), fn: () => { commit(s => { s.cards.forEach(c => { if (c.deckId === deck.id) Object.assign(c, { state: 'new', step: 0, ivl: 0, ease: 2.5, reps: 0, lapses: 0, due: Date.now() }); }); }); toastUndo(t('Deck progress reset')); } },
+    { icon: 'reset', label: t('Reset review schedule'), fn: () => { commit(s => { s.cards.forEach(c => { if (c.deckId === deck.id) Object.assign(c, { state: 'new', step: 0, ivl: 0, ease: 2.5, reps: 0, lapses: 0, due: Date.now() }); }); }); toastUndo(t('Deck progress reset')); } },
     '-',
-    { icon: 'trash', label: t('Delete deck'), danger: true, fn: () => { commit(s => { s.decks = s.decks.filter(d => d.id !== deck.id); s.cards = s.cards.filter(c => c.deckId !== deck.id); }); go('cards'); toastUndo(t('Deck deleted')); } },
+    { icon: 'trash', label: t('Delete deck'), danger: true, fn: () => { commit(s => { s.decks = s.decks.filter(d => d.id !== deck.id); s.cards = s.cards.filter(c => c.deckId !== deck.id); s.quizLog = (s.quizLog || []).filter(r => r.deckId !== deck.id); }); go('cards'); toastUndo(t('Deck deleted')); } },
   ]);
 };

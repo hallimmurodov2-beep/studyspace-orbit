@@ -52,7 +52,7 @@ function diaryDay(d) {
       ${tasks.length ? html`<span class="dy-count tiny ${done === tasks.length ? 'dy-alldone' : 'faint'} num" title="Homework · ${done} of ${tasks.length} done">${icon(done === tasks.length ? 'check' : 'tasks', 13)}${done}/${tasks.length}</span>` : ''}
       <button class="btn icon sm ghost dy-menu no-print" data-act="diary-day-menu" data-date="${date}" aria-label="${t('Day options')}">${icon('more', 15)}</button>
     </header>
-    ${d.exams.length ? html`<div class="dy-exams">${d.exams.map(e => html`<a class="chip warn" href="#/exams" title="${e.title}">${icon('exam', 12)}<span class="trunc">${e.title}</span></a>`)}</div>` : ''}
+    ${d.exams.length ? html`<div class="dy-exams">${d.exams.map(e => html`<button class="chip warn" data-act="jump-exam" data-id="${e.id}" title="${e.title}">${icon('exam', 12)}<span class="trunc">${e.title}</span></button>`)}</div>` : ''}
     ${d.rows.length ? d.rows.map((r, i) => { const l = r.lesson, s = subjectOf(l.subjectId); return html`
       <div class="dy-row" style="--c:${s ? s.color : 'var(--accent)'}" data-key="dyr-${date}-${l.id}">
         <span class="dy-n num">${i + 1}</span>
@@ -202,6 +202,7 @@ ACT['diary-day-menu'] = el => {
       : { icon: 'sun', label: t('No school this day'), fn: () => openDayOff(date) },
     ...(changed && !off ? [{ icon: 'undo', label: t('Back to the usual timetable'), fn: () => { commit(s => { delete s.changes[date]; }); toastUndo(t('Usual timetable restored')); } }] : []),
     '-',
+    { icon: 'bag', label: t('Packing list'), fn: () => go('bag/' + date) },
     { icon: 'plus', label: t('Add homework due this day'), fn: () => openQuickAdd('', { due: date }) },
     { icon: 'chat', label: t('Share this day’s homework'), fn: () => shareHomework(date) },
     { icon: 'star', label: t('Add a grade'), fn: () => openGradeModal(null, { date: date <= todayStr() ? date : todayStr() }) },
@@ -210,24 +211,63 @@ ACT['diary-day-menu'] = el => {
 ACT['diary-restore'] = el => { commit(s => { const ch = s.changes[el.dataset.date]; if (!ch) return; for (const k of Object.keys(ch)) if (ch[k] === '') delete ch[k]; if (!Object.keys(ch).length) delete s.changes[el.dataset.date]; }); toastUndo(t('Classes restored')); };
 /* a day (or a run of days) without school: a holiday, a break, a closed school */
 function openDayOff(date) {
-  const due = state.tasks.filter(x => isOpen(x) && x.due === date && x.subjectId).length;
+  function preview(form) {
+    const { start, end, move } = form.elements, a = start.value, b = end.value;
+    const summary = $('[data-days-summary]', form);
+    start.setCustomValidity(validCalendarDate(a) ? '' : t('Choose a valid start date.'));
+    end.setCustomValidity(!validCalendarDate(b) ? t('Choose a valid end date.') : b < a ? t('The end date must be on or after the start date.') : '');
+    if (!start.validity.valid || !end.validity.valid) {
+      summary.textContent = start.validationMessage || end.validationMessage;
+      move.closest('label').hidden = move.disabled = true;
+      return null;
+    }
+    // Classes after the range stay unchanged, including any longer breaks.
+    const due = openTasks().filter(task => task.due >= a && task.due <= b);
+    const destinations = new Map(), moves = [];
+    for (const task of due) {
+      if (!task.subjectId) continue;
+      if (!destinations.has(task.subjectId)) destinations.set(task.subjectId, nextLessonDate(task.subjectId, b));
+      const next = destinations.get(task.subjectId);
+      if (validCalendarDate(next)) moves.push({ task, next });
+    }
+    const unchanged = due.length - moves.length;
+    summary.textContent = nt(diffDays(b, a) + 1, 'day off', 'days off') + ' · ' + nt(due.length, 'open task due', 'open tasks due') + '.'
+      + (unchanged ? ` ${unchanged} will keep ${tn(unchanged, 'its date', 'their dates')} because no next class was found.` : '')
+      + (state.daysOff.some(x => x.start <= b && x.end >= a) ? ' Only overlapping days will be replaced.' : '');
+    move.closest('label').hidden = move.disabled = !moves.length;
+    $('[data-days-move]', form).textContent = moves.length === 1 ? 'Move 1 task to its next class' : `Move ${moves.length} tasks to each subject’s next class`;
+    return moves;
+  }
   openModal({
-    title: t('No school'), cls: 'narrow',
+    title: t('No school'), cls: 'narrow day-off-editor',
     body: html`
       <label class="field"><span>${t('What is it? (optional)')}</span><input class="input" name="name" maxlength="40" placeholder="${t('e.g. Constitution Day, Winter break')}" autofocus></label>
       <div class="form-grid">
         <label class="field"><span>${t('From')}</span><input type="date" class="input" name="start" value="${date}" required></label>
         <label class="field"><span>${t('To')}</span><input type="date" class="input" name="end" value="${date}" required></label>
       </div>
-      ${due ? html`<label class="row small" style="cursor:pointer;gap:10px"><span class="switch"><input type="checkbox" name="move" checked><i></i></span>${t('Move the homework due then to each subject’s next class')}</label>` : ''}`,
-    foot: html`<button type="button" class="btn ghost" data-close>${t('Cancel')}</button><button class="btn primary">${t('Mark as day off')}</button>`,
-    onSubmit: d => {
-      if (!isYmd(d.start) || !isYmd(d.end)) return false;
-      const start = d.start, end = d.end < d.start ? d.start : d.end;
+      <p class="small muted" role="status" data-days-summary></p>
+      <label class="row small" style="cursor:pointer;gap:10px" hidden><span class="switch"><input type="checkbox" name="move" checked><i></i></span><span data-days-move></span></label>`,
+    foot: html`<button type="button" class="btn ghost" data-close>${t('Cancel')}</button><button class="btn primary">${t('Save days off')}</button>`,
+    onMount: scrim => {
+      const form = $('form', scrim);
+      form.addEventListener('input', e => { if (e.target.type === 'date') preview(form); });
+      preview(form);
+    },
+    onSubmit: (d, form) => {
+      const moves = preview(form);
+      if (!form.reportValidity() || !moves) return false;
+      const { start, end } = d;
       commit(s => {
-        s.daysOff = s.daysOff.filter(x => x.end < start || x.start > end);         // the new range replaces whatever it overlaps
+        s.daysOff = s.daysOff.flatMap(x => {
+          if (x.end < start || x.start > end) return [x];
+          const rest = [];
+          if (x.start < start) rest.push({ ...x, end: addDays(start, -1) });
+          if (x.end > end) rest.push({ ...x, id: rest.length ? uid() : x.id, start: addDays(end, 1) });
+          return rest;
+        });
         s.daysOff.push({ id: uid(), name: d.name.trim().slice(0, 40), start, end });
-        if (d.move) for (const x of s.tasks) if (isOpen(x) && x.due >= start && x.due <= end && x.subjectId) { const nx = nextLessonDate(x.subjectId, end); if (nx) setTaskField(x, 'due', nx); }
+        if (d.move) for (const { task, next } of moves) setTaskField(task, 'due', next);
       });
       toastUndo(start === end ? t('{d}: no school', { d: fmtDate(start, 'short') }) : t('No school {a} – {b}', { a: fmtDate(start, 'short'), b: fmtDate(end, 'short') }));
     },

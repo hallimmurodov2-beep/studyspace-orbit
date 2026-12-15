@@ -1,5 +1,5 @@
 'use strict';
-/* ───────────── Calendar: week time-grid, drag to plan, auto-planner ───────────── */
+/* ───────────── Calendar: month, week time-grid, drag to plan, auto-planner ───────────── */
 
 const HOUR_H = 54, SNAP = 15;
 const calSpan = () => (innerWidth < 640 || ui.cal.single ? 1 : innerWidth < 1000 ? 3 : 7);
@@ -51,18 +51,210 @@ function calAllDay(date) {
   const pill = x => html`<button class="cal-pill ${x.status === 'done' ? 'done' : ''}" data-key="due-${x.id}" data-act="open-task" data-id="${x.id}" title="${[subjName(x.subjectId), x.title].filter(Boolean).join(' · ')}" style="--c:${subjColor(x.subjectId)}">${icon(subjectOf(x.subjectId)?.icon || 'tasks', 12)}<span class="trunc">${x.title}</span></button>`;
   return html`<div class="cal-all">
     ${off ? html`<span class="cal-pill off" title="${off.name || t('No school')}">${icon('sun', 12)}<span class="trunc">${off.name || t('No school')}</span></span>` : ''}
-    ${exams.map(e => html`<a class="cal-pill exam" href="#/exams" style="--c:${subjColor(e.subjectId)}">${icon('exam', 12)}<span class="trunc">${e.title}</span></a>`)}
+    ${exams.map(e => html`<button class="cal-pill exam" type="button" data-act="cal-exam" data-exam="${e.id}" style="--c:${subjColor(e.subjectId)}">${icon('exam', 12)}<span class="trunc">${e.title}</span></button>`)}
     ${due.slice(0, 3).map(pill)}
     ${due.length > 3 ? html`<button type="button" class="cal-more" data-act="cal-more-due" data-date="${date}" aria-label="${t(expanded ? 'Show fewer deadlines for {d}' : 'Show {n} more deadlines for {d}', { n: due.length - 3, d: fmtDate(date, 'long') })}" aria-expanded="${String(expanded)}" aria-controls="more-due-${date}">${expanded ? t('Show less') : t('+{n} more', { n: due.length - 3 })}</button>
       <div class="cal-extra" id="more-due-${date}" ${expanded ? '' : raw('hidden')}>${expanded ? due.slice(3).map(pill) : ''}</div>` : ''}
   </div>`;
 }
 
+/* Month groups the workload by calendar date. Keep a linked block and its
+   assignment's deadline visible even when both fall on the same day. */
+function shiftCalMonth(date, delta, n = pd(date).getDate()) {
+  const d = pd(date);
+  d.setMonth(d.getMonth() + delta, 1);
+  const last = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+  d.setDate(Math.min(n, last));
+  return validCalendarDate(ymd(d)) ? ymd(d) : date;
+}
+
+function calendarMonth(anchor) {
+  const month = anchor.slice(0,7), first = month + '-01', start = weekStart(first);
+  const n = new Date(pd(first).getFullYear(), pd(first).getMonth()+1, 0).getDate();
+  const count = Math.ceil((dow(first) - 1 + n) / 7) * 7;
+  const due = groupBy(openTasks(), x => x.due);
+  const exams = groupBy(state.exams, x => x.date);
+  const study = groupBy(state.events, x => x.date);
+  const days = Array.from({length:count}, (_, i) => {
+    const date = addDays(start, i), blocks = study.get(date) || [];
+    return {
+      date, adjacent: !date.startsWith(month), off: dayOff(date),
+      tasks: due.get(date) || [], exams: exams.get(date) || [],
+      minutes: sum(blocks, e => Math.max(0,toMin(e.end)-toMin(e.start))),
+    };
+  });
+  const visible = days.filter(day => !day.adjacent);
+  return {
+    days, selected: days.find(day => day.date === anchor),
+    minutes: sum(visible,d => d.minutes), exams: sum(visible,d => d.exams.length),
+    tasks: sum(visible,d => d.tasks.length),
+  };
+}
+
+function monthDay(day, selected, today) {
+  const { date, adjacent, off, tasks, exams, minutes } = day;
+  const label = [fmtDate(date, {weekday:'long',day:'numeric',month:'long',year:'numeric'}),
+    off && (off.name || 'No school'), exams.length && nt(exams.length, 'exam', 'exams'),
+    tasks.length && nt(tasks.length,'task due','tasks due'), minutes && fmtDur(minutes) + ' booked'].filter(Boolean).join(', ');
+  const subject = exams.length === 1 && subjectOf(exams[0].subjectId);
+  const examLabel = exams.length > 1 ? nt(exams.length,'exam','exams') : subject?.shortName || subject?.name || exams[0]?.title || 'Exam';
+  return html`<button class="month-day ${adjacent ? 'adjacent' : ''} ${off ? 'holiday' : ''}" type="button"
+    data-date="${date}" data-act="month-select" data-keydown="month-keys" tabindex="${selected ? 0 : -1}"
+    aria-label="${label}" title="${label}" aria-controls="month-detail" aria-pressed="${String(selected)}" ${date === today ? raw('aria-current="date"') : ''}>
+    <span class="month-date"><b class="num">${pd(date).getDate()}</b>${off ? icon('sun',14) : ''}</span>
+    <span class="month-entries" aria-hidden="true">
+      ${exams.length ? html`<span class="m-exam">${icon('exam',13)}<span class="trunc">${examLabel}</span></span>` : ''}
+      ${tasks.length ? html`<span class="m-due">${icon('tasks',13)}${tasks.length} due</span>` : ''}
+      ${minutes ? html`<span class="m-study">${icon('clock',13)}${fmtDur(minutes)}</span>` : ''}
+    </span>
+  </button>`;
+}
+
+function monthDetails(day) {
+  const {date, off} = day;
+  const agenda = agendaOn(date), blocks = agenda.filter(x => x.kind === 'event');
+  const classes = agenda.filter(x => x.kind === 'lesson');
+  const booked = new Set(blocks.filter(b => !b.done).map(b => b.taskId));
+  const planned = sortTasks(openTasks().filter(x => x.planned === date && x.due !== date && !booked.has(x.id)));
+  const due = sortTasks(day.tasks);
+  const hasWork = !!(day.exams.length || due.length || planned.length || blocks.length);
+  const showClasses = !hasWork || ui.cal.expandedClasses === date;
+  const row = (x, action, ic, info) => html`<button type="button" data-key="month-${date}-${action}-${x.id}" class="month-item" data-date="${date}" data-id="${x.id}" data-act="${action}" style="--c:${subjColor(x.subjectId)}">
+    <span class="month-glyph">${icon(ic,16)}</span>
+    <span class="grow"><b>${x.title}</b><small>${info.filter(Boolean).join(' · ')}</small></span>${icon('right',14)}
+  </button>`;
+  const tasks = (items, title) => items.length ? html`<h4 class="h3">${title}</h4>
+    ${items.map(x => row(x,'open-task',subjectOf(x.subjectId)?.icon || 'tasks',
+       [subjName(x.subjectId),x.est && fmtDur(x.est),x.due && x.due !== date && 'Due ' + fmtDate(x.due),isOverdue(x) && 'Overdue']))}` : '';
+  return html`<section id="month-detail" class="month-detail card" aria-label="Selected day">
+    <div class="spread">
+      <h3 class="h2" aria-live="polite" aria-atomic="true">${fmtDate(date,'long')}</h3>
+      <button class="btn sm primary" data-act="month-add" data-date="${date}" aria-haspopup="menu" aria-label="Add to ${fmtDate(date,'long')}">${icon('plus',15)}Add</button>
+    </div>
+    <div class="month-links">
+      <button data-act="cal-view" data-view="single" data-date="${date}">${icon('calendar',16)}View day</button>
+      <a href="#/bag/${date}">${icon('bag',16)}Pack bag</a>
+    </div>
+    <div data-key="month-detail-${date}">
+      ${off ? html`<p class="month-break">${icon('sun',16)}${off.name || 'No school'}</p>` : ''}
+      ${day.exams.length ? html`<h4 class="h3">Exams</h4>${day.exams.map(x => row(x,'jump-exam','exam',[x.time,subjName(x.subjectId),x.room]))}` : ''}
+      ${tasks(due, 'Due this day')}
+      ${tasks(planned, 'Planned tasks')}
+      ${blocks.length ? html`<h4 class="h3">Study blocks</h4>${blocks.map(x => row(x,'edit-event',x.done ? 'check' : 'timer',[x.start + '–' + x.end,subjName(x.subjectId),x.done && 'Done']))}` : ''}
+      ${classes.length ? html`<h4 class="h3">${!hasWork ? 'Classes' :
+        html`<button data-act="month-classes" data-date="${date}" aria-expanded="${String(showClasses)}" aria-controls="month-classes" class="spread">${nt(classes.length,'class','classes')}${icon(showClasses ? 'up':'down',16)}</button>`}</h4>
+        <div id="month-classes" ${showClasses ? '' : raw('hidden')}>${classes.map(x => row(x,'open-class',subjectOf(x.subjectId)?.icon || 'book',[x.start+'–'+x.end,x.room && 'Room '+x.room]))}</div>` : ''}
+      ${!classes.length && !hasWork ?
+        html`<div class="month-empty">${icon('calendar',26)}<strong>Nothing scheduled</strong>Choose Add to plan a study block, homework or an exam.</div>` : ''}
+    </div>
+  </section>`;
+}
+
+function monthView(model, today) {
+  return html`<div class="cal-month">
+    <section class="month-overview card">
+      <div class="month-weekdays" aria-hidden="true">${WD_KEYS.map(k => html`<span>${wdName(k,'short')}</span>`)}</div>
+      <div class="month-grid" role="group" aria-label="Month dates. Use the arrow keys to explore days and Page Up or Page Down to change months.">
+        ${model.days.map(day => monthDay(day, day === model.selected, today))}
+      </div>
+      <div class="month-key">
+        <span class="m-exam">Exam</span><span class="m-due">Due</span><span class="m-study">Study</span>
+        <span class="m-off">${icon('sun',14)}Day off</span>
+      </div>
+    </section>
+    ${monthDetails(model.selected)}
+  </div>`;
+}
+
+ACT['cal-exam'] = el => showExam(el.dataset.exam);
+ACT['month-add'] = el => {
+  const date = el.dataset.date;
+  openMenu(el, [
+    {icon:'tasks', label:'Homework due', fn:() => openQuickAdd('',{due:date})},
+    {icon:'timer', label:'Study block', fn:() => openEventModal({date})},
+    {icon:'exam', label:'Exam', fn:() => openExamModal(null,{date})},
+    ...(!dayOff(date) ? [{icon:'sun',label:'Day off',fn:() => openDayOff(date)}] : []),
+  ]);
+};
+ACT['month-classes'] = el => setUI(u => {
+  u.cal.expandedClasses = u.cal.expandedClasses === el.dataset.date ? '' : el.dataset.date;
+});
+/* Keep bookmarked days usable after moving around, without accumulating
+   dozens of browser history entries while the student browses weeks. */
+function moveCalendar(date, view, preferredDay) {
+  if (date && !validCalendarDate(date)) return;
+  const cal = ui.cal;
+  cal.monthStep = preferredDay ? {date,preferredDay} : null;
+  if (date !== undefined) cal.anchor = date;
+  if (view) {
+    cal.month = view === 'month';
+    cal.single = view === 'single';
+  }
+  const anchor = cal.anchor || todayStr();
+  const arg = cal.month ? 'month/' + anchor : cal.single || innerWidth < 640 ? anchor : '';
+  if (route.view === 'calendar' && (cal.month || route.arg) && arg !== route.arg) {
+    try {
+      history.replaceState(history.state,'','#/calendar' + (arg ? '/' + arg : ''));
+      route.arg = arg;
+    } catch { /* The view still works where local history changes are blocked. */ }
+  }
+  requestRender();
+}
+function selectMonthDay(date, fromPointer = false) {
+  moveCalendar(date);
+  queueMicrotask(() => {
+    const current = $('.month-day[aria-pressed="true"]');
+    if (!current) return;
+    current.focus({preventScroll:true});
+    if (!fromPointer) { current.scrollIntoView({block:'nearest'}); return; }
+    // Keep the selected date in view and reveal the detail header on small screens.
+    const top = $('.month-detail').getBoundingClientRect().top;
+    const available = innerHeight - ($('.tabbar')?.offsetHeight || 0);
+    const room = current.getBoundingClientRect().top - 80;
+    const scroll = Math.min(top + 135 - available, room);
+    if (scroll > 0) window.scrollBy({top:scroll, behavior:matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth'});
+  });
+}
+ACT['month-select'] = (el,e) => selectMonthDay(el.dataset.date, !!e?.detail);
+ON.keydown['month-keys'] = (el,e) => {
+  if (e.altKey || e.ctrlKey || e.metaKey) return;
+  const date = el.dataset.date;
+  const delta = {ArrowLeft:-1,ArrowRight:1,ArrowUp:-7,ArrowDown:7,Home:1-dow(date),End:7-dow(date)}[e.key];
+  const page = {PageUp:-1,PageDown:1}[e.key];
+  if (delta === undefined && !page) return;
+  e.preventDefault();
+  selectMonthDay(page ? shiftCalMonth(date,page * (e.shiftKey ? 12 : 1)) : addDays(date,delta));
+};
+ACT['cal-jump'] = () => {
+  const date = ui.cal.anchor || todayStr();
+  const exam = upcomingExams()[0];
+  openModal({
+    title:'Jump to date', cls:'narrow',
+    body:html`<label class="field"><span>Go to</span><input class="input" type="date" name="date" required min="1000-01-01" max="9999-12-31" value="${date}" autofocus></label>
+      <div class="row wrap">
+        <button type="button" class="btn sm soft" data-jump="${todayStr()}">Today</button>
+        ${exam ? html`<button type="button" class="btn sm soft" data-jump="${exam.date}">${icon('exam',15)}Next exam · ${fmtDate(exam.date,'short')}</button>` : ''}
+      </div>`,
+    foot:html`<button type="button" class="btn ghost" data-close>Cancel</button><button class="btn primary">Go to date</button>`,
+    onMount: scrim => {
+      for (const button of $$('[data-jump]', scrim)) button.onclick = () => {
+        button.form.elements.date.value = button.dataset.jump;
+        button.form.requestSubmit();
+      };
+    },
+    onSubmit: (values,form) => {
+      if (!form.reportValidity() || !validCalendarDate(values.date)) return false;
+      moveCalendar(values.date);
+    },
+  });
+};
+
 VIEWS.calendar = {
   title: 'Calendar', icon: 'calendar',
   render() {
     const span = calSpan(), today = todayStr();
     const anchor = ui.cal.anchor || today;
+    const month = ui.cal.month ? calendarMonth(anchor) : null;
     const start = span === 7 ? weekStart(anchor) : anchor;
     const days = Array.from({ length: span }, (_, i) => addDays(start, i));
     const h0 = calStartHour(), h1 = calEndHour();
@@ -70,12 +262,16 @@ VIEWS.calendar = {
     const ws = weekStart(anchor), week = Array.from({ length: 7 }, (_, i) => addDays(ws, i));
     const planned = sum(week, d => sum(eventsOn(d), e => toMin(e.end) - toMin(e.start)));
     const last = days[span - 1];
-    const title = start.slice(0, 7) === last.slice(0, 7) ? fmtDate(start, 'month') :
+    const title = month ? fmtDate(anchor,'month') : start.slice(0, 7) === last.slice(0, 7) ? fmtDate(start, 'month') :
       `${fmtDate(start, 'mon')}${start.slice(0, 4) !== last.slice(0, 4) ? ' ' + start.slice(0, 4) : ''} – ${fmtDate(last, { month: 'short', year: 'numeric' })}`;
     const unscheduled = filterTasks('unscheduled').length;
+    const summary = month ? [nt(month.exams,'exam','exams'),nt(month.tasks,'task due','tasks due'),fmtDur(month.minutes)+' booked'].join(' · ')
+      : html`${fmtDur(planned)} planned ${ws === weekStart(today) ? 'this week' : 'for the week'}${unscheduled ? html` · <a class="linkbtn" href="#/tasks/unscheduled">${nt(unscheduled, 'unscheduled task', 'unscheduled tasks')}</a>` : ''}`;
+    const modes = [['single','Day'], ...(innerWidth >= 640 ? [['range',innerWidth < 1000 ? '3 days' : 'Week']] : []), ['month','Month']];
+    const mode = month ? 'month' : span === 1 ? 'single' : 'range';
     return html`
     <div class="page-head">
-      <div><h1 class="h1">${t('Calendar')}</h1><div class="sub">${fmtDur(planned)} planned ${ws === weekStart(today) ? 'this week' : 'for the week'}${unscheduled ? html` · <a class="linkbtn" href="#/tasks/unscheduled">${nt(unscheduled, 'unscheduled task', 'unscheduled tasks')}</a>` : ''}</div></div>
+      <div><h1 class="h1">${t('Calendar')}</h1><div class="sub">${summary}</div></div>
       <div class="row wrap cal-actions">
         <button class="btn icon hide-m" data-act="export-ics" title="${t('Export .ics')}">${icon('download', 16)}</button>
         <button class="btn" data-act="go" data-to="settings/timetable" aria-label="${t('Timetable')}">${icon('book', 16)}<span class="hide-m">${t('Timetable')}</span></button>
@@ -84,17 +280,17 @@ VIEWS.calendar = {
       </div>
     </div>
     <div class="row cal-toolbar">
-      <h2 class="h2">${title}</h2>
+      <h2 class="h2"><button type="button" data-act="cal-jump" aria-label="Jump to date, ${title}" title="Jump to date">${title}${icon('down',15)}</button></h2>
       <div class="row date-controls">
         <button class="btn icon" data-act="cal-nav" data-d="-1" aria-label="${t('Previous')}">${icon('left', 16)}</button>
         <button class="btn" data-act="cal-nav" data-d="0">${t('Today')}</button>
         <button class="btn icon" data-act="cal-nav" data-d="1" aria-label="${t('Next')}">${icon('right', 16)}</button>
       </div>
-      ${innerWidth < 640 ? '' : html`<div class="seg" role="group" aria-label="Calendar view">
-        <button data-act="cal-view" data-view="single" class="${span === 1 ? 'on' : ''}" aria-pressed="${String(span === 1)}">Day</button>
-        <button data-act="cal-view" data-view="range" class="${span !== 1 ? 'on' : ''}" aria-pressed="${String(span !== 1)}">${innerWidth < 1000 ? '3 days' : 'Week'}</button>
-      </div>`}
+      <div class="seg" role="group" aria-label="Calendar view">
+        ${modes.map(([key,name]) => html`<button data-act="cal-view" data-view="${key}" class="${mode === key ? 'on' : ''}" aria-pressed="${String(mode === key)}">${name}</button>`)}
+      </div>
     </div>
+    ${month ? monthView(month,today) : html`
     ${span < 7 ? html`<div class="weekstrip" role="group" aria-label="Days of the week">${week.map(d => html`<button class="${days.includes(d) ? 'on' : ''} ${d === today ? 'today' : ''}" data-act="cal-day" data-date="${d}" aria-pressed="${String(days.includes(d))}" aria-label="${fmtDate(d, 'long')}"><span>${wdName(dow(d), 'short')}</span><b>${pd(d).getDate()}</b>${agendaOn(d).length ? html`<i></i>` : ''}</button>`)}</div>` : ''}
     <div class="card cal ${span === 7 ? 'cal-week' : ''}" style="--cols:${span};--hour:${HOUR_H}px">
       <div class="cal-head">
@@ -113,25 +309,33 @@ VIEWS.calendar = {
         ${days.map(calColumn)}
       </div>
     </div>
-    <div class="hint hide-m" style="margin-top:10px">${t('Drag on empty space to create a block · drag a block to move it · pull its bottom edge to resize')}</div>`;
+    <div class="hint hide-m" style="margin-top:10px">${t('Drag on empty space to create a block · drag a block to move it · pull its bottom edge to resize')}</div>`}`;
   },
 };
 
 ACT['cal-nav'] = el => {
-  const d = +el.dataset.d, span = calSpan();
-  setUI(u => { u.cal.anchor = d === 0 ? '' : addDays(u.cal.anchor || todayStr(), d * span); });
+  const d = +el.dataset.d, date = ui.cal.anchor || todayStr();
+  if (!d) { moveCalendar(''); return; }
+  if (!ui.cal.month) { moveCalendar(addDays(date,d*calSpan())); return; }
+  // 31 January → 28 February → 31 March, until a day is explicitly chosen.
+  const preferred = ui.cal.monthStep?.date === date ? ui.cal.monthStep.preferredDay : pd(date).getDate();
+  moveCalendar(shiftCalMonth(date,d,preferred), undefined, preferred);
 };
-ACT['cal-day'] = el => setUI(u => { u.cal.anchor = el.dataset.date; });
+ACT['cal-day'] = el => moveCalendar(el.dataset.date);
 ACT['cal-view'] = el => {
-  const date = el.dataset.date;
-  setUI(u => { u.cal.single = el.dataset.view === 'single'; if (date) u.cal.anchor = date; });
-  if (date) queueMicrotask(() => $('.weekstrip .on')?.focus({ preventScroll: true }));
+  const {date,view} = el.dataset;
+  moveCalendar(date,view);
+  if (date) queueMicrotask(() => {
+    const target = $('.weekstrip .on') || $('.cal-toolbar [data-view="single"]');
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView({block:'nearest'});
+  });
 };
 ACT['cal-more-due'] = el => setUI(u => {
   const dates = u.cal.expandedDue, date = el.dataset.date;
   if (dates.has(date)) dates.delete(date); else dates.add(date);
 });
-ACT['new-event'] = () => openEventModal(route.view === 'calendar' && calSpan() === 1 ? { date: ui.cal.anchor } : {});
+ACT['new-event'] = () => openEventModal(route.view === 'calendar' && (ui.cal.month || calSpan() === 1) ? { date: ui.cal.anchor } : {});
 ACT['auto-plan'] = () => openAutoPlan();
 ACT['edit-event'] = el => { if (_calSuppress) return; const ev = byId(state.events, el.dataset.id); if (ev) openEventModal(ev); };
 ACT['edit-lesson'] = el => {
@@ -181,6 +385,7 @@ function classSheet() {
           </div>
           ${latest ? html`<a class="shelf-note" href="#/notes/${encodeURIComponent(latest.id)}">${icon('note',16)}<span class="grow trunc">${latest.title || 'Untitled note'}</span>${icon('right',16)}</a>` : ''}
         </section>
+        ${subjectLinks(l.subjectId, 2)}
         ${grades.length ? html`<div><div class="spread" style="margin-bottom:6px"><div class="eyebrow">${t('Recent grades')}</div>${avg != null ? html`<span class="small muted">${t(tr.name)}: <b class="num" style="color:var(--text)">${fmtGrade(avg)}</b></span>` : ''}</div><div class="row wrap" style="gap:6px">${grades.map(recordedGradeBadge)}</div></div>` : ''}
       </div>
       <div class="modal-foot">

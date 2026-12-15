@@ -75,7 +75,7 @@ const Timer = {
   },
   recordFocus(s, minutes, at) {
     const tm = s.timer, id = uid();
-    s.sessions.push({ id, date: ymd(new Date(at)), at, min: minutes, subjectId: tm.subjectId || byId(s.tasks, tm.taskId)?.subjectId || '', taskId: tm.taskId || '', blockId: tm.blockId || '', kind: 'focus', rating: 0 });
+    s.sessions.push({ id, date: ymd(new Date(at)), at, min: minutes, subjectId: byId(s.tasks, tm.taskId)?.subjectId ?? tm.subjectId ?? '', taskId: tm.taskId || '', blockId: tm.blockId || '', kind: 'focus', rating: 0 });
     tm.cycle = (tm.cycle || 0) + 1;
     return id;
   },
@@ -111,7 +111,7 @@ const Timer = {
     commit(s => { s.timer.segStart = Date.now(); s.timer.status = 'running'; }, { noUndo: true });
     this.syncAudio();
   },
-  toggle() { const st = state.timer.status; if (st === 'running') this.pause(); else if (st === 'paused') this.resume(); else this.start(); },
+  toggle() { const st = state.timer.status; if (st === 'running') this.pause(); else if (st === 'paused') this.resume(); else this.start({ minutes: state.timer.total / MIN }); },
   /* discard without logging */
   reset() {
     commit(s => { Object.assign(s.timer, { status: 'idle', blockId: '', acc: 0, total: 0, segStart: 0 }); }, { noUndo: true });

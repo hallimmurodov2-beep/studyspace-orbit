@@ -8,6 +8,16 @@ Orbit saves your planner in your browser. If you connect your student account, t
 Open the site, then use your browser's "Add to Home Screen" / "Install" to keep it like an app. It works offline
 after the first visit.
 
+## Orbit 5.0
+
+- **Today** puts the next lesson or assignment at the top. Start a focus session that fits the time available. Use the picture button to choose Valley, Study desk or a plain background.
+- **School bag** checks the timetable for the next school day, including substitutions and exams. Pick a date, then use **+** beside a class to replace its reminder with specific items. Checkmarks belong to that date.
+- **Study links** stores class websites and shared documents. Save a link with a subject to find it in class details, task instructions and Focus. Opening an external page may require a connection.
+- **Calendar → Month** shows when exams and deadlines cluster. Select a date to see the workload, add a study block or check what to pack.
+- **Focus** keeps the task steps, instructions and a scratchpad beside the timer. Work saved in the scratchpad is also available in Notebook.
+- **Flashcards** remembers missed questions across sessions. Open a deck to practise those questions again or reverse the quiz direction. History keeps up to 100 rounds and 4,096 outcomes without storing your typed answers. Quizzes leave spaced review dates alone.
+- **Subjects** lets you pin a class, search by teacher and jump straight to tasks, notes, links or grades. On phones, use **More → Edit tabs** to bring a favourite tool into the bottom bar.
+
 ## Orbit 4.0
 
 - **Today** shows your current lesson, a focus session that fits before class, or exam practice when your homework is done. Browse the week and add tasks or study blocks on any date.

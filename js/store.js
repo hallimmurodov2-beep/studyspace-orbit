@@ -7,7 +7,7 @@ const PREVIEW = new URLSearchParams(location.search).has('preview');
 const SANDBOX = PREVIEW || /[?&]sandbox\b/.test(location.search);
 const STORE_KEY = PREVIEW ? 'studyspace.orbit.preview' : SANDBOX ? 'studyspace.orbit.sandbox' : 'studyspace.orbit.v1';
 const BACKUP_KEY = PREVIEW ? STORE_KEY + '.backups' : SANDBOX ? 'studyspace.orbit.sandbox.backups' : 'studyspace.orbit.backups';
-const APP_VERSION = '4.0';
+const APP_VERSION = '5.0';
 
 const PALETTE = ['#7b6cff', '#3d8bff', '#16b8c9', '#2fbf71', '#9ccc3c', '#f2b92f', '#ff8a3d', '#ff5d5d', '#ff5c9a', '#c264ff', '#8a94ab', '#b08968'];
 const ACCENTS = { violet: '#7b6cff', blue: '#3d8bff', teal: '#14b8a6', green: '#2fbf71', orange: '#ff8a3d', pink: '#ff5c9a' };
@@ -25,7 +25,7 @@ function freshState() {
       gradeScale: 10, newPerDay: 15, sound: true, ambience: 'off', volume: 0.5, notify: false,
     },
     availability: [], subjects: [], tasks: [], projects: [], lessons: [], events: [], exams: [],
-    grades: [], decks: [], cards: [], sessions: [], notes: [], terms: defaultTerms(),
+    grades: [], decks: [], cards: [], sessions: [], notes: [], quizLog: [], bagItems: [], packing: {}, resources: [], terms: defaultTerms(),
     termMarks: {},                       // official report-card marks: { subjectId: { termId: mark } }
     goals: {},                           // the mark aimed for: { subjectId: { termId: mark } }
     daysOff: [],                         // holidays and breaks: [{ id, name, start, end }] (dates inclusive)
@@ -49,7 +49,7 @@ function normalizeState(s) {
   delete out.settings.lang;                                        // the interface is English only
   out.timer = { ...f.timer, ...(s.timer || {}) };
   out.meta = { ...f.meta, ...(s.meta && typeof s.meta === 'object' && !Array.isArray(s.meta) ? s.meta : {}) };
-  for (const k of ['availability', 'subjects', 'tasks', 'projects', 'lessons', 'events', 'exams', 'grades', 'decks', 'cards', 'sessions', 'notes'])
+  for (const k of ['availability', 'subjects', 'tasks', 'projects', 'lessons', 'events', 'exams', 'grades', 'decks', 'cards', 'sessions', 'notes', 'quizLog', 'bagItems', 'resources'])
     if (!Array.isArray(out[k])) out[k] = [];
   out.availability = out.availability.filter(r => r && (isYmd(r.id) || /^weekday-[1-7]$/.test(r.id)) && Array.isArray(r.windows)).map(r => {
     const windows = [];
@@ -66,9 +66,11 @@ function normalizeState(s) {
   out.terms = out.terms.filter(x => x && isYmd(x.start) && isYmd(x.end));
   /* v1 → v2: the 1–10 scale became the default; switch over when no grades were recorded yet */
   if ((s.v || 1) < 2) { if (out.settings.gradeScale === 5 && !out.grades.length) out.settings.gradeScale = 10; out.v = 2; }
-  for (const k of ['reviewLog', 'newLog', 'termMarks', 'goals', 'changes']) if (!out[k] || typeof out[k] !== 'object' || Array.isArray(out[k])) out[k] = {};
+  for (const k of ['reviewLog', 'newLog', 'termMarks', 'goals', 'changes', 'packing']) if (!out[k] || typeof out[k] !== 'object' || Array.isArray(out[k])) out[k] = {};
   out.daysOff = (Array.isArray(out.daysOff) ? out.daysOff : []).filter(x => x && isYmd(x.start) && isYmd(x.end) && x.end >= x.start).map(x => ({ id: x.id || uid(), name: String(x.name || ''), start: x.start, end: x.end }));
   for (const d of Object.keys(out.changes)) if (!isYmd(d) || !out.changes[d] || typeof out.changes[d] !== 'object' || !Object.keys(out.changes[d]).length) delete out.changes[d];
+  if (typeof normalizeQuizLog === 'function') out.quizLog = normalizeQuizLog(out.quizLog);
+  if (typeof normalizeBag === 'function') normalizeBag(out);
   return out;
 }
 

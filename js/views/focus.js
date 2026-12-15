@@ -11,7 +11,7 @@ function timerRing(size, stroke) {
       <circle cx="${size / 2}" cy="${size / 2}" r="${r - 16}" stroke="var(--line-2)" pathLength="60" stroke-dasharray=".10 .90" stroke-width="4"/>
       <circle cx="${size / 2}" cy="${size / 2}" r="${r - 18}" stroke="var(--dial-mark)" pathLength="60" stroke-dasharray=".15 4.85" stroke-width="8"/>
     </g>
-    <circle data-timer-ring data-c="${c.toFixed(1)}" cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" stroke="${isBreak ? 'var(--ok)' : 'url(#orbitGrad)'}" stroke-width="${stroke}" stroke-linecap="round" stroke-dasharray="${c.toFixed(1)}" style="stroke-dashoffset:${(c * (1 - p)).toFixed(1)}"/>
+    <circle data-timer-ring data-c="${c.toFixed(1)}" cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" stroke="${isBreak ? 'var(--ok)' : 'url(#orbitGrad)'}" stroke-width="${stroke}" stroke-linecap="round" stroke-dasharray="${c.toFixed(1)}" class="focus-progress" style="stroke-dashoffset:${(c * (1 - p)).toFixed(1)}"/>
     <g data-timer-dot style="transform-origin:50% 50%;transform:rotate(${(p * 360).toFixed(2)}deg)"><circle cx="${size / 2 + r}" cy="${size / 2}" r="${stroke / 2 + 3}" fill="#fff" stroke="${isBreak ? 'var(--ok)' : 'var(--accent)'}" stroke-width="3"/></g>
   </svg>`;
 }
@@ -20,11 +20,153 @@ function focusControls() {
   const tm = state.timer, st = tm.status, isBreak = tm.mode !== 'focus';
   const label = st === 'running' ? 'Pause' : st === 'paused' ? 'Resume' : isBreak ? 'Start break' : tm.flow ? 'Start flow' : 'Start focus';
   return html`<div class="focus-controls">
-    <button class="btn icon ghost ${st === 'idle' ? 'invisible' : ''}" data-act="timer-reset" title="${t('Discard')}">${icon('reset', 18)}</button>
+    <button class="btn icon ghost ${st === 'idle' ? 'invisible' : ''}" ${st === 'idle' ? raw('disabled') : ''} data-act="timer-reset" title="${t('Discard')}">${icon('reset', 18)}</button>
     <button class="btn primary lg focus-play" data-act="timer-toggle">${icon(st === 'running' ? 'pause' : 'play', 17)}${t(label)}</button>
-    <button class="btn icon ghost ${st === 'idle' ? 'invisible' : ''}" data-act="timer-finish" title="${isBreak ? t('Skip break') : t('Finish and log')}">${icon(isBreak ? 'skip' : 'check', 18)}</button>
+    <button class="btn icon ghost ${st === 'idle' ? 'invisible' : ''}" ${st === 'idle' ? raw('disabled') : ''} data-act="timer-finish" title="${isBreak ? t('Skip break') : t('Finish and log')}">${icon(isBreak ? 'skip' : 'check', 18)}</button>
   </div>`;
 }
+
+/* The editor reuses Notebook's save, conflict and undo logic. Each assignment
+   (or subject in open focus) keeps its own working page between sessions. */
+function focusContext() {
+  const task = byId(state.tasks, state.timer.taskId);
+  const subjectId = task?.subjectId ?? state.timer.subjectId;
+  const key = task ? 'task-' + task.id : subjectId ? 'subject-' + subjectId : 'general';
+  const note = state.notes.find(n => n.focusKey === key);
+  return { task, subjectId, key, note };
+}
+
+function focusDesk(tasks) {
+  const { task, subjectId, key, note } = focusContext();
+  const steps = task?.steps || [], done = steps.filter(step => step.done).length;
+  const choices = task && !isOpen(task) ? [task, ...tasks] : tasks;
+  const hint = !task && !Timer.active() && tasks.find(x => !subjectId || x.subjectId === subjectId);
+  const logged = task ? sum(state.sessions.filter(x => x.taskId === task.id), x => x.min) : 0;
+  const editor = document.activeElement;
+  if (editor?.dataset.input === 'focus-pad' && editor.dataset.context === key && editor.dataset.id !== (note?.id || '')) {
+    editor.value = note?.body || '';
+  } else refreshNoteField(note);
+  return html`
+    <section class="card pad focus-opts desk-work">
+      <div class="spread">
+        <h2 class="h2">Working on</h2>
+        ${task ? html`<button class="btn sm ghost" data-act="open-task" data-id="${task.id}">Task details ${icon('right', 14)}</button>` : ''}
+      </div>
+      <div class="focus-target">
+        <label class="field">
+          <select class="select" aria-label="Working on" data-change="timer-task"><option value="" ${!task ? raw('selected') : ''}>${t('Open focus')}</option>${choices.map(x => html`<option value="${x.id}" ${x.id === task?.id ? raw('selected') : ''}>${x.title}${subjName(x.subjectId) ? ' · ' + subjName(x.subjectId) : ''}</option>`)}</select>
+        </label>
+        ${!task ? html`<label class="field"><select class="select" aria-label="Subject" data-change="timer-subject">${subjectOptions(subjectId, 'Any subject')}</select></label>` : ''}
+      </div>
+      ${hint ? html`<button class="desk-suggest" data-act="focus-pick" data-id="${hint.id}">
+        ${subjGlyph(hint.subjectId,'sm')}<span class="grow"><small>Suggested task</small><b>${hint.title}</b></span>${icon('right',16)}
+      </button>` : ''}
+      ${task ? html`<div data-key="focus-steps-${task.id}" class="desk-steps">
+        <div class="row wrap desk-meta">${subjChip(subjectId)}${dueChip(task, true)}
+          ${logged || task.est ? html`<span>${icon('clock',14)}${logged ? fmtDur(logged) + ' logged' : fmtDur(task.est) + ' estimate'}</span>` : ''}
+        </div>
+        ${task.notes ? html`<div class="desk-brief md" tabindex="0" role="region" aria-label="Task instructions">${md(task.notes)}</div>` : ''}
+        <div class="spread desk-counter"><h3 class="h3">Steps</h3>
+          ${steps.length ? html`<span class="num" role="status">${done} of ${steps.length}</span>` : ''}
+        </div>
+        ${steps.length ? html`<div class="bar"><i style="width:${100*done/steps.length}%"></i></div>
+          <div class="desk-list">${steps.map(step => html`<button type="button" data-key="step-${step.id}" class="desk-step"
+            data-act="focus-step" data-id="${task.id}" data-step="${step.id}" role="checkbox" aria-checked="${String(!!step.done)}">
+            <i>${step.done ? icon('check',13) : ''}</i><span>${step.title}</span></button>`)}</div>` : ''}
+        <form data-submit="focus-add-step" class="desk-add" data-id="${task.id}">
+          <input name="title" placeholder="Add a step…" aria-label="New step" maxlength="300" autocomplete="off" required>
+          <button class="btn sm icon ghost" aria-label="Add step">${icon('plus',17)}</button>
+        </form>
+      </div>` : ''}
+      ${subjectId && typeof subjectLinks === 'function' ? subjectLinks(subjectId, 2) : ''}
+    </section>
+    <section class="card pad desk-paper" data-key="scratchpad-${key}">
+      <div class="spread">
+        <h2 class="h2">Scratchpad</h2>
+        ${note ? html`<div class="row">
+          <button class="btn sm ghost" data-act="focus-new-page" data-id="${note.id}" title="Keep this note and start a blank page">${icon('plus',15)}New page</button>
+          <a href="#/${noteRoute(note.id)}" class="btn sm soft">${icon('note',15)}Open</a>
+        </div>` : ''}
+      </div>
+      <textarea data-input="focus-pad" data-keydown="focus-pad" data-key="pad-${key}" data-context="${key}"
+        data-id="${note?.id || ''}" data-field="body" rows="5" aria-label="Scratchpad"
+        placeholder="Write down a formula, an idea or a question…">${note?.body || ''}</textarea>
+      <div class="desk-save small muted">${icon('note',15)}<span data-pad-status>${PREVIEW ? 'Sample page' : !storageOK ? 'Not saved on this device' : note ? 'In Notebook' : 'Saves to Notebook as you type'}</span>${note ? html`<span class="trunc">${noteName(note)}</span>` : ''}</div>
+    </section>`;
+}
+
+ACT['focus-pick'] = el => {
+  const task = byId(state.tasks, el.dataset.id);
+  if (!task || Timer.active()) return;
+  commit(s => { s.timer.taskId = task.id; s.timer.subjectId = task.subjectId; }, { noUndo:true });
+  queueMicrotask(() => $('[data-change="timer-task"]')?.focus({ preventScroll:true }));
+};
+ACT['focus-step'] = el => {
+  const task = byId(state.tasks, el.dataset.id);
+  const step = task && byId(task.steps, el.dataset.step);
+  if (step && task.id === state.timer.taskId) commit(() => { step.done = !step.done; });
+};
+ON.submit['focus-add-step'] = (form,e) => {
+  e.preventDefault();
+  const task = byId(state.tasks, form.dataset.id);
+  const input = form.elements.namedItem('title'), title = input.value.trim();
+  if (!task || task.id !== state.timer.taskId || !title) return;
+  commit(() => task.steps.push({ id:uid(), title, done:false }));
+  input.value = '';
+  input.focus();
+};
+ON.input['focus-pad'] = el => {
+  const { task, subjectId, key, note } = focusContext();
+  if (el.dataset.context !== key || (!note && !el.value.trim())) return;
+  const draft = note ? null : {
+    id:uid(), focusKey:key, title: (task?.title || subjName(subjectId) || 'Focus').slice(0,155) + ' · ' + fmtDate(todayStr(),'short'),
+    projectId:task?.projectId || '', subjectId:subjectId || '', body:'', pinned:false
+  };
+  const id = note?.id || draft.id;
+  el.dataset.id = id;
+  changeNote(id, { body:el.value }, 'body', draft);
+};
+ON.keydown['focus-pad'] = (el,e) => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+    e.preventDefault();
+    if (_saveTimer) saveNow();
+    if (!PREVIEW && storageOK && el.dataset.id) toast(t('Note saved'));
+  }
+};
+ACT['focus-new-page'] = el => {
+  const { note } = focusContext();
+  if (!note || note.id !== el.dataset.id) return;
+  commit(() => { delete note.focusKey; });
+  toast('Page kept in Notebook', { action:'Open', onAction:() => go(noteRoute(note.id)) });
+  queueMicrotask(() => $('[data-input="focus-pad"]')?.focus({ preventScroll:true }));
+};
+
+const focusPresets = [15,25,30,45,60];
+function focusDurations(tm) {
+  const minutes = tm.total / MIN || state.settings.focusMin;
+  return html`<div class="focus-lengths" role="group" aria-label="Length for this session">
+    ${focusPresets.map(n => html`<button class="num" aria-pressed="${String(minutes === n)}" data-act="timer-len" data-n="${n}" aria-label="${n} minutes">${n}m</button>`)}
+    <button data-act="timer-custom" aria-label="Custom session length, ${minutes} minutes" title="Custom length" aria-pressed="${String(!focusPresets.includes(minutes))}">${icon('edit',14)}${focusPresets.includes(minutes) ? 'Custom' : minutes + 'm'}</button>
+  </div>`;
+}
+function pickFocusMinutes(minutes) {
+  if (Timer.active() || !Timer.isFocus() || state.timer.flow || !Number.isInteger(minutes) || minutes < 1 || minutes > 180) return;
+  commit(s => { s.timer.total = minutes * MIN; }, { noUndo:true });
+}
+ACT['timer-custom'] = () => {
+  openModal({
+    title:'Session length', cls:'narrow',
+    body:html`<label class="field"><span>Minutes</span>
+      <input name="minutes" class="input" type="number" min="1" max="180" step="1" required autofocus value="${state.timer.total / MIN || state.settings.focusMin}"></label>
+      <p class="small muted">Your usual ${state.settings.focusMin}-minute timer returns after this session.</p>`,
+    foot:html`<button type="button" class="btn ghost" data-close>Cancel</button><button class="btn primary">Set length</button>`,
+    onSubmit: (d, form) => {
+      if (!form.reportValidity()) return false;
+      pickFocusMinutes(+d.minutes);
+    },
+  });
+};
+
 
 VIEWS.focus = {
   title: 'Focus', icon: 'timer',
@@ -44,15 +186,16 @@ VIEWS.focus = {
     const cyclePos = (tm.cycle || 0) % s.longEvery;
 
     return html`
-    <div class="page-head">
-      <div><h1 class="h1">${t('Focus')}</h1><div class="sub">${t('Set a timer or use Flow to count up.')}</div></div>
+    <div class="page-head focus-heading">
+      <div><h1 class="h1">${t('Focus')}</h1><div class="sub">${fmtDur(focus)} of ${fmtDur(goal)} today · ${nt(sessions.length, 'session','sessions')}</div></div>
       <div class="row"><button class="btn" data-act="zen">${icon('expand', 16)}${t('Zen mode')}</button></div>
     </div>
     <div class="focus-layout">
+      <div class="col focus-console">
       <section class="card focus-stage ${isBreak ? 'break' : ''} ${st}">
         <div class="seg" role="group" aria-label="${t('Timer mode')}">${modes.map(([k, l, ic]) => html`<button class="${modeKey === k ? 'on' : ''}" aria-pressed="${String(modeKey === k)}" data-act="timer-mode" data-m="${k}" ${st !== 'idle' ? raw('disabled') : ''}>${icon(ic, 14)}${t(l)}</button>`)}</div>
         <div class="timer-wrap">
-          ${timerRing(320, 9)}
+          ${timerRing(320, 7)}
           <div class="timer-center">
             <div class="eyebrow">${st === 'paused' ? t('Paused') : isBreak ? t('Break') : tm.flow ? t('Flow') : t('Focus')}</div>
             <div class="timer-clock num ${longClock ? 'wide' : ''}" data-clock role="timer">${Timer.clock()}</div>
@@ -63,17 +206,9 @@ VIEWS.focus = {
         ${focusControls()}
         ${endTime ? html`<div class="small muted row num">${icon('clock', 15)}${t('Ends at {time}', {time: endTime})}</div>` : ''}
         ${block ? html`<div class="small muted">${t('Study block')} · ${focusBlockTime(block)}</div>` : ''}
-        ${st === 'idle' && !isBreak && !tm.flow ? html`<div class="focus-lengths" role="group" aria-label="${t('Session length in minutes')}">${[15, 25, 30, 45, 50, 60, 90].map(n => html`<button class="num" aria-pressed="${String(s.focusMin === n)}" data-act="timer-len" data-n="${n}" aria-label="${n} ${t('minutes')}">${n}<span>m</span></button>`)}</div>` : ''}
+        ${st === 'idle' && !isBreak && !tm.flow ? focusDurations(tm) : ''}
       </section>
-      <div class="col focus-summary">
-        <section class="card pad focus-opts">
-          <h2 class="h2">${t('Session settings')}</h2>
-          <div class="focus-target">
-            <label class="field"><span>${t('Working on')}</span>
-              <select class="select" data-change="timer-task"><option value="" ${!task ? raw('selected') : ''}>${t('Open focus')}</option>${tasks.map(x => html`<option value="${x.id}" ${x.id === tm.taskId ? raw('selected') : ''}>${x.title}${x.subjectId && subjectOf(x.subjectId) ? ` · ${subjName(x.subjectId)}` : ''}</option>`)}</select>
-            </label>
-            ${!task ? html`<label class="field"><span>${t('Subject')}</span><select class="select" data-change="timer-subject">${subjectOptions(tm.subjectId, t('Not set'))}</select></label>` : ''}
-          </div>
+      <section class="card pad focus-opts desk-sound">
           <div class="field"><span>${t('Ambience')}</span>
             <div class="row wrap" style="gap:6px">
               ${Sound.AMBIENCES.map(([k, l]) => html`<button class="chip ${s.ambience === k ? 'on' : ''}" aria-pressed="${String(s.ambience === k)}" data-act="ambience" data-k="${k}">${t(l)}</button>`)}
@@ -81,7 +216,13 @@ VIEWS.focus = {
             </div>
             ${s.ambience !== 'off' && st !== 'running' ? html`<div class="tiny faint">${t('Plays while a focus session is running.')}</div>` : ''}
           </div>
-        </section>
+      </section>
+      </div>
+      <div class="col focus-summary">
+        ${focusDesk(tasks)}
+      </div>
+    </div>
+    <div class="focus-layout desk-history">
         <section class="card pad">
           <div class="row" style="gap:18px">
             ${ring(focus / goal, 84, 8, 'url(#orbitGrad)', html`<b class="num">${Math.min(999, Math.round(focus / goal * 100))}%</b>`)}
@@ -102,7 +243,6 @@ VIEWS.focus = {
             </div>`; })}</div>`
             : html`<div class="small muted">${t('Your first completed session will appear here.')}</div>`}
         </section>
-      </div>
     </div>
     ${ui.zen ? html`<div class="zen ${isBreak ? 'break' : ''}" role="dialog" aria-modal="true" aria-label="${t('Zen mode')}" data-keydown="zen">
       <div class="zen-aurora"></div>
@@ -126,7 +266,7 @@ ACT['timer-toggle'] = () => Timer.toggle();
 ACT['timer-reset'] = () => { Timer.reset(); };
 ACT['timer-finish'] = () => Timer.finish();
 ACT['timer-mode'] = el => { const m = el.dataset.m; if (m === 'flow') Timer.setMode('focus', true); else Timer.setMode(m, false); };
-ACT['timer-len'] = el => commit(s => { s.settings.focusMin = +el.dataset.n; s.timer.total = 0; }, { noUndo: true });
+ACT['timer-len'] = el => pickFocusMinutes(+el.dataset.n);
 ACT.zen = () => {
   setUI(u => { u.zen = !u.zen; });
   if (!ui.zen) queueMicrotask(() => $('.page-head [data-act="zen"]')?.focus({ preventScroll: true }));

@@ -483,34 +483,29 @@ function taskDrawer(task) {
   const blocks = isOpen(task) ? state.events.filter(b => b.taskId === task.id && !b.done && b.date >= today)
     .sort((a, b) => a.date.localeCompare(b.date) || a.start.localeCompare(b.start) || a.end.localeCompare(b.end)) : [];
   const seg = (field, opts, cur) => html`<div class="seg">${opts.map(([v, l, c]) => html`<button type="button" class="${String(cur) === String(v) ? 'on' : ''}" data-act="task-set" aria-pressed="${String(String(cur) === String(v))}" data-f="${field}" data-v="${v}" ${c ? raw(`style="--pc:${c}"`) : ''}>${c ? html`<i class="dot" style="--c:${c}"></i>` : ''}${t(l)}</button>`)}</div>`;
+  const expanded = ui.taskOptionsId === task.id;
+  const summary = [['', 'Low', 'Medium', 'High'][task.priority], task.est && fmtDur(task.est),
+    task.repeat !== 'none' && REPEAT_LABEL[task.repeat], byId(state.projects, task.projectId)?.title].filter(Boolean).join(' · ');
   return html`<div class="drawer-scrim" data-act="close-task"></div>
   <aside class="drawer" role="dialog" aria-label="Task details" id="drawer" data-key="drawer-${task.id}">
     <div class="drawer-head">
       <button class="check p${task.priority} ${task.status === 'done' ? 'done' : ''}" data-act="toggle-task" data-id="${task.id}" aria-label="${isOpen(task) ? 'Complete task' : 'Reopen task'}">${icon('check', 13)}</button>
-      <span class="eyebrow grow">${task.status === 'done' ? t('Completed') : t('Task')}</span>
+      <div class="grow drawer-subject"><select class="select" aria-label="${t('Subject')}" data-change="task-field" data-f="subjectId">${subjectOptions(task.subjectId)}</select></div>
       <button class="btn icon sm ghost" data-act="task-menu" aria-label="Task options" aria-haspopup="menu" data-id="${task.id}">${icon('more', 16)}</button>
       <button class="btn icon sm ghost" data-act="close-task" aria-label="${t('Close')}">${icon('x', 16)}</button>
     </div>
     <div class="drawer-body">
       <textarea class="input bare drawer-title" aria-label="Task title" rows="1" data-change="task-field" data-input="autogrow" data-f="title" placeholder="${t('Task title')}">${task.title}</textarea>
       ${seg('status', [['todo', 'To do'], ['doing', 'In progress'], ['done', 'Done']], task.status)}
-      <div class="form-grid">
-        <label class="field"><span>${t('Subject')}</span><select class="select" data-change="task-field" data-f="subjectId">${subjectOptions(task.subjectId)}</select></label>
-        <label class="field"><span>${t('Project')}</span><select class="select" data-change="task-field" data-f="projectId"><option value="">${t('None')}</option>${state.projects.filter(p => p.status !== 'archived' || p.id === task.projectId).map(p => html`<option value="${p.id}" ${p.id === task.projectId ? raw('selected') : ''}>${p.title}</option>`)}</select></label>
+      <div class="form-grid drawer-dates">
         <label class="field"><span>${t('Due date')}</span><input type="date" class="input" value="${task.due}" data-change="task-field" data-f="due"></label>
         <label class="field"><span>${t('Do it on')}</span><input type="date" class="input" value="${task.planned}" data-change="task-field" data-f="planned"></label>
       </div>
-      <div class="row wrap" style="gap:6px;margin-top:-4px">
+      <div class="row wrap drawer-presets" role="group" aria-label="${t('Due date')}">
         ${[[t('Today'), today], [t('Tomorrow'), addDays(today, 1)], ...(nextLessonDate(task.subjectId) ? [[t('Next class'), nextLessonDate(task.subjectId)]] : []), [t('Next week'), addDays(weekStart(today), 7)], [t('No date'), '']].map(([l, v]) => html`<button class="chip ${task.due === v ? 'on' : ''}" data-act="task-set" aria-pressed="${String(task.due === v)}" data-f="due" data-v="${v}">${l}</button>`)}
       </div>
-      ${blocks.length ? drawerStudyBlocks(task, blocks, today) : ''}
-      <div class="field"><span>${t('Priority')}</span>${seg('priority', [[0, 'None'], [1, 'Low', '#3d8bff'], [2, 'Medium', '#f2a52f'], [3, 'High', '#ff5d5d']], task.priority)}</div>
-      <div class="form-grid">
-        <label class="field"><span>${t('Estimate (min)')}</span><input type="number" min="0" max="600" step="5" class="input" value="${task.est || ''}" placeholder="—" data-change="task-field" data-f="est"></label>
-        <label class="field"><span>${t('Repeat')}</span><select class="select" data-change="task-field" data-f="repeat">${options(Object.entries(REPEAT_LABEL).map(([k, l]) => [k, t(l)]), task.repeat || 'none')}</select>
-          ${nextDue ? html`<small class="muted" data-next-due>${nextDueLabel(nextDue)}</small>` : ''}</label>
-      </div>
-      ${task.est || logged ? html`<div><div class="spread small muted"><span>${t('Focus logged')}</span><span class="num">${fmtDur(logged)}${task.est ? ` / ${fmtDur(task.est)}` : ''}</span></div>${task.est ? html`<div class="bar" style="margin-top:6px"><i style="width:${Math.min(100, Math.round(logged / task.est * 100))}%"></i></div>` : ''}</div>` : ''}
+      <label class="field"><span>${t('Notes & instructions')}</span><textarea class="input drawer-notes" rows="2" data-change="task-field" data-f="notes" placeholder="${t('Details, links, page numbers…')}">${task.notes}</textarea></label>
+      ${subjectLinks(task.subjectId, 2)}
       <div class="field"><span>${t('Steps')}${task.steps.length ? ` · ${task.steps.filter(s => s.done).length}/${task.steps.length}` : ''}</span>
         <div>
           ${task.steps.map(st => html`<div class="step" data-key="st-${st.id}">
@@ -518,10 +513,23 @@ function taskDrawer(task) {
             <input class="input bare ${st.done ? 'struck' : ''}" value="${st.title}" aria-label="Step title" data-change="step-title" data-s="${st.id}">
             <button class="btn icon sm ghost" aria-label="Delete step ${st.title}" data-act="del-step" data-s="${st.id}">${icon('x', 13)}</button>
           </div>`)}
-          <form class="step" data-submit="add-step">${icon('plus', 15, 'faint')}<input class="input bare" name="title" placeholder="${t('Add a step…')}" autocomplete="off"></form>
+          <form class="step" data-submit="add-step"><button type="submit" aria-label="${t('Add a step…')}" class="drawer-add-step">${icon('plus', 15)}</button><input aria-label="${t('Add a step…')}" class="input bare" name="title" placeholder="${t('Add a step…')}" autocomplete="off"></form>
         </div>
       </div>
-      <label class="field"><span>${t('Notes')}</span><textarea class="input" rows="4" data-change="task-field" data-f="notes" placeholder="${t('Details, links, page numbers…')}">${task.notes}</textarea></label>
+      ${blocks.length ? drawerStudyBlocks(task, blocks, today) : ''}
+      ${task.est || logged ? html`<div><div class="spread small muted"><span>${t('Focus logged')}</span><span class="num">${fmtDur(logged)}${task.est ? ` / ${fmtDur(task.est)}` : ''}</span></div>${task.est ? html`<div class="bar" style="margin-top:6px"><i style="width:${Math.min(100, Math.round(logged / task.est * 100))}%"></i></div>` : ''}</div>` : ''}
+      <button class="drawer-options" aria-label="More options for priority, project, estimate and repeat" data-act="drawer-options" aria-controls="drawer-fields" aria-expanded="${String(expanded)}">
+        ${t('More options')}<span class="muted grow">${summary}</span>${icon('down', 16)}
+      </button>
+      <div id="drawer-fields" ${expanded ? '' : raw('hidden')}>
+        <div class="field"><span>${t('Priority')}</span>${seg('priority', [[0, 'None'], [1, 'Low', '#3d8bff'], [2, 'Medium', '#f2a52f'], [3, 'High', '#ff5d5d']], task.priority)}</div>
+        <label class="field"><span>${t('Project')}</span><select class="select" data-change="task-field" data-f="projectId"><option value="">${t('None')}</option>${state.projects.filter(p => p.status !== 'archived' || p.id === task.projectId).map(p => html`<option value="${p.id}" ${p.id === task.projectId ? raw('selected') : ''}>${p.title}</option>`)}</select></label>
+        <div class="form-grid">
+          <label class="field"><span>${t('Estimate (min)')}</span><input type="number" min="0" max="600" step="5" class="input" value="${task.est || ''}" placeholder="—" data-change="task-field" data-f="est"></label>
+          <label class="field"><span>${t('Repeat')}</span><select class="select" data-change="task-field" data-f="repeat">${options(Object.entries(REPEAT_LABEL).map(([k, l]) => [k, t(l)]), task.repeat || 'none')}</select>
+            ${nextDue ? html`<small class="muted" data-next-due>${nextDueLabel(nextDue)}</small>` : ''}</label>
+        </div>
+      </div>
     </div>
     <div class="drawer-foot">
       ${task.status === 'done' ? '' : html`<button class="btn primary grow" data-act="focus-task" data-id="${task.id}">${icon('play', 14)}${t('Start focus')}</button>
@@ -532,10 +540,24 @@ function taskDrawer(task) {
 }
 
 const mutTask = (fn, opts) => commit(s => { const task = byId(s.tasks, ui.taskOpen); if (task) fn(task, s); }, opts);
+ACT['drawer-options'] = () => {
+  setUI(u => { u.taskOptionsId = u.taskOptionsId === u.taskOpen ? '' : u.taskOpen; });
+  if (ui.taskOptionsId) queueMicrotask(() => $('#drawer-fields')?.scrollIntoView({
+    block: 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth'
+  }));
+};
 ACT['drawer-toggle-blocks'] = () => setUI(u => { u.expandedBlockTask = u.expandedBlockTask === u.taskOpen ? '' : u.taskOpen; });
 
 ACT['open-task'] = (el, e) => { if (e.target.closest('input,textarea,select')) return; setUI(u => { u.taskOpen = u.taskOpen === el.dataset.id ? '' : el.dataset.id; }); };
-ACT['close-task'] = () => setUI(u => { u.taskOpen = ''; });
+// Flush native change events while mutTask can still identify the assignment.
+function finishTaskEdit() {
+  if (ui.taskOpen && document.activeElement?.closest('#drawer [data-change]')) document.activeElement.blur();
+}
+ACT['close-task'] = () => {
+  finishTaskEdit();
+  setUI(u => { u.taskOpen = ''; });
+};
+window.addEventListener('pagehide', finishTaskEdit, true);
 ACT['toggle-task'] = el => {
   const task = byId(state.tasks, el.dataset.id); if (!task) return;
   if (isOpen(task)) completeTask(task);
@@ -581,7 +603,14 @@ ON.keydown = ON.keydown || {};
 ACT['toggle-step'] = el => mutTask(task => { const st = byId(task.steps, el.dataset.s); if (st) st.done = !st.done; });
 ACT['del-step'] = el => mutTask(task => { task.steps = task.steps.filter(s => s.id !== el.dataset.s); });
 ON.change['step-title'] = el => mutTask(task => { const st = byId(task.steps, el.dataset.s); if (st && el.value.trim()) st.title = el.value.trim(); });
-ON.submit['add-step'] = (form, e) => { e.preventDefault(); const inp = form.querySelector('input'), v = inp.value.trim(); if (!v) return; mutTask(task => { task.steps.push({ id: uid(), title: v, done: false }); }); inp.value = ''; };
+ON.submit['add-step'] = (form, e) => {
+  e.preventDefault();
+  const inp = form.querySelector('input'), title = inp.value.trim();
+  inp.focus();
+  if (!title) return;
+  mutTask(task => { task.steps.push({ id: uid(), title, done: false }); });
+  inp.value = '';
+};
 ACT['del-task'] = el => {
   const id = el.dataset.id;
   commit(s => { s.tasks = s.tasks.filter(x => x.id !== id); s.events.forEach(ev => { if (ev.taskId === id) ev.taskId = ''; }); });

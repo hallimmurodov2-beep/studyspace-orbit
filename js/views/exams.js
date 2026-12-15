@@ -92,7 +92,7 @@ VIEWS.exams = {
 };
 
 function openExamModal(exam, pre = {}) {
-  const e = exam || { title: '', subjectId: pre.subjectId || '', date: addDays(todayStr(), 7), time: '', room: '', notes: '' };
+  const e = exam || { title: '', subjectId: pre.subjectId || '', date: pre.date || addDays(todayStr(), 7), time: '', room: '', notes: '' };
   openModal({
     title: exam ? t('Edit exam') : t('New exam'),
     body: html`
@@ -209,6 +209,7 @@ function openRevisionPlan(exam, refreshed = false, unchecked = new Set()) {
         const button = event.target.closest('[data-calendar-date]');
         if (!button) return;
         closeModal(modal);
+        ui.cal.month = false;
         ui.cal.anchor = button.dataset.calendarDate;
         go('calendar');
       });

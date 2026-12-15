@@ -10,8 +10,8 @@ const SYNC_KEY = 'sb_publishable_k6awNKzgPQmJHMB6_pfEuw_Il1XxMug';       // a pu
 
 /* ── what is synced: everything except what belongs to one device (running timer, backup bookkeeping) ── */
 function syncDoc(s) { const { timer, meta, updatedAt, ...doc } = s; return doc; }
-const SYNC_LISTS = ['availability', 'subjects', 'tasks', 'projects', 'lessons', 'events', 'exams', 'grades', 'decks', 'cards', 'sessions', 'notes', 'terms', 'daysOff'];
-const SYNC_MAPS = ['termMarks', 'goals', 'changes'];                    // { key: { key: value } }
+const SYNC_LISTS = ['availability', 'subjects', 'tasks', 'projects', 'lessons', 'events', 'exams', 'grades', 'decks', 'cards', 'sessions', 'notes', 'terms', 'daysOff', 'quizLog', 'bagItems', 'resources'];
+const SYNC_MAPS = ['termMarks', 'goals', 'changes', 'packing'];                    // { key: { key: value } }
 const SYNC_LOGS = ['reviewLog', 'newLog'];                              // { date: count }
 const sameJSON = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const isObj = v => v && typeof v === 'object' && !Array.isArray(v);
@@ -74,7 +74,9 @@ function mergeNotes(base, mine, theirs, theirsNewer) {
     const conflict = ['title', 'body'].some(k => a[k] !== b[k] && a[k] !== before?.[k] && b[k] !== before?.[k]);
     if (conflict) {
       const other = takeB ? a : b;
-      copies.push({ ...other, id: uid(), title: (other.title || 'Untitled note') + ' (sync copy)' });
+      const copy = { ...other, id: uid(), title: (other.title || 'Untitled note') + ' (sync copy)' };
+      delete copy.focusKey;
+      copies.push(copy);
     }
     return merged;
   });

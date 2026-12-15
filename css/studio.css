@@ -1,0 +1,81 @@
+/* Today's panorama; independent of the two-column planner underneath. */
+.day-stage { container-type:inline-size; }
+.day-stage[data-scene=valley] .today-brief { --scene:url('../icons/valley.svg'); }
+.day-stage[data-scene=valley] .daylight { --scene:url('../icons/valley.svg#day'); }
+.day-stage[data-scene=quiet] .today-brief { --scene:none; }
+.day-stage .today-brief::before {
+  background:linear-gradient(90deg, #21244e 3%,#252654 32%,#252654e8 41%,transparent 66%), var(--scene) right center / auto 100% no-repeat;
+}
+.day-stage .today-brief { min-height:244px; }
+.day-stage .upnext { padding:24px 0 24px 30px; width:57%; }
+.day-stage .upnext-title { font-size:clamp(25px,2.45vw,35px); letter-spacing:-.04em; }
+.day-stage .session-step, .day-stage .session-meta { font-size:14px; }
+.day-stage .session-actions { gap:14px; }
+.day-stage .session-budget { gap:12px; }
+.day-stage .budget-options { background:#171947a3; }
+.change-scene {
+  position:absolute; top:16px; right:16px; z-index:1; display:grid; place-items:center; width:36px; height:36px;
+  border:1px solid #ffffff3d; background:#1916399c; border-radius:12px; color:#fff; transition:background .16s;
+}
+.change-scene:hover { background:#191639db; }
+.scene-options { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px; }
+.scene-options button { position:relative; padding:4px; border:1.5px solid var(--line-2); border-radius:14px; }
+.scene-sample { display:block; height:88px; background:#222651 url('../icons/valley.svg') right center/auto 100% no-repeat; border-radius:10px; }
+[data-scene-choice=desk] .scene-sample { background-image:url('../icons/study-desk.svg'); }
+[data-scene-choice=quiet] .scene-sample { background-image:none; }
+.scene-options b { font-size:13px; display:block; padding-block:6px; }
+.scene-options button[aria-pressed=true] { border-color:var(--accent); background:var(--wash); color:var(--accent-text); }
+.scene-options button .ic { position:absolute; right:9px; top:9px; color:#241f48; background:#fff; width:22px; height:22px; padding:3px; border-radius:50%; }
+.scene-options button[aria-pressed=false] .ic { display:none; }
+.jump-row { margin:15px 0 21px; gap:12px; }
+.jump-row button { min-height:48px; font-size:14px; }
+.jump-row button:nth-child(4) .ic { color:var(--accent-text); }
+.jump-row button:nth-child(5) .ic { color:#5492ec; }
+.jump-row .ic { width:18px; height:18px; }
+.schedule-actions { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-top:10px; border-top:1px solid var(--line); padding-top:10px; }
+.schedule-actions a { color:var(--accent-text); font-size:13px; font-weight:630; display:inline-flex; gap:6px; align-items:center; min-height:32px; }
+.schedule-actions a:hover { text-decoration:underline; }
+@container (min-width: 840px) {
+  .day-stage .session-pick.stack {
+    display:grid; grid-template-columns:minmax(0,1fr); gap:9px; justify-items:start;
+  }
+  .day-stage .session-pick > * { min-width:0; max-width:100%; }
+  .day-stage .session-budget { margin:0; }
+  .day-stage .session-budget > span { display:none; }
+  .day-stage .session-actions { margin:0; }
+  .day-stage .session-pick { width:55%; }
+  .day-stage .session-pick .upnext-title { text-wrap:balance; }
+}
+@container (min-width: 915px) {
+  .day-stage .session-pick.stack { grid-template-columns:auto 1fr; column-gap:16px; }
+  .day-stage .session-pick > :not(.session-budget,.session-actions) { grid-column:1/-1; }
+  .day-stage :is(.session-budget,.session-actions) { margin-top:6px; align-self:center; }
+}
+@container (max-width: 839px) {
+  .day-stage .upnext { width:61%; padding-left:20px; }
+  .day-stage .today-brief::before { background:linear-gradient(90deg,#21244e 8%,#232551ef 40%,#252654bd 50%,transparent 71%),var(--scene) right center / auto 100% no-repeat; }
+  .day-stage .session-budget > span { display:none; }
+}
+@container (max-width: 575px) {
+  .day-stage .upnext { width:100%; padding:22px 16px; }
+  .day-stage .upnext-title { font-size:21px; -webkit-line-clamp:3; }
+  .day-stage .upnext-open, .day-stage .upnext-title, .day-stage .session-step, .day-stage .session-meta, .day-stage .class-brief .now { max-width:64%; }
+  .day-stage .upnext-open .upnext-title { max-width:100%; }
+  .day-stage .session-meta,.day-stage .session-step { font-size:12px; }
+  .day-stage .session-actions { gap:8px; }
+  .day-stage .today-brief::before { background:linear-gradient(90deg,#21244e 5%,#242550f7 35%,#262958dc 54%,#2629586e 65%, transparent 80%), linear-gradient(0deg,#252654 19%,transparent 33%),var(--scene) right top / auto 83% no-repeat; }
+  .day-stage .change-scene { top:10px; right:10px; width:32px; height:32px; border-radius:10px; }
+}
+@media (max-width: 920px) {
+  .jump-row { gap:7px; margin:12px 0 16px; }
+  .jump-row button { font-size:12px; padding:6px 3px; gap:6px; min-width:0; }
+}
+@media (max-width: 600px) {
+  .jump-row button { flex-direction:column; font-size:11.5px; padding-block:9px; gap:5px; }
+}
+
+@media (max-width: 360px) {
+  .jump-row { gap: 5px; }
+  .jump-row button { font-size: 10.5px; padding-inline: 1px; }
+  .day-stage .today-brief::before { background-size: auto, auto, auto 187px; }
+}
