@@ -53,10 +53,12 @@ function diaryDay(d) {
       <button class="btn icon sm ghost dy-menu no-print" data-act="diary-day-menu" data-date="${date}" aria-label="${t('Day options')}">${icon('more', 15)}</button>
     </header>
     ${d.exams.length ? html`<div class="dy-exams">${d.exams.map(e => html`<button class="chip warn" data-act="jump-exam" data-id="${e.id}" title="${e.title}">${icon('exam', 12)}<span class="trunc">${e.title}</span></button>`)}</div>` : ''}
-    ${d.rows.length ? d.rows.map((r, i) => { const l = r.lesson, s = subjectOf(l.subjectId); return html`
-      <div class="dy-row" style="--c:${s ? s.color : 'var(--accent)'}" data-key="dyr-${date}-${l.id}">
+    ${d.rows.length ? d.rows.map((r, i) => { const l = r.lesson, s = subjectOf(l.subjectId);
+      const live = date === today && toMin(l.start) <= nowMin() && nowMin() < toMin(l.end);
+      return html`
+      <div class="dy-row" ${live ? raw('aria-current="time"') : ''} style="--c:${s ? s.color : 'var(--accent)'}" data-key="dyr-${date}-${l.id}">
         <span class="dy-n num">${i + 1}</span>
-        <button class="dy-subj" data-act="open-class" data-id="${l.id}" data-date="${date}" title="${l.start}–${l.end}${l.room ? ' · ' + l.room : ''}">${s ? subjectLabel(s.id) : t('Class')}<small class="num">${l.was ? html`<i class="dy-swap" title="${t('instead of {name}', { name: subjName(l.was) })}">${icon('swap', 10)}</i>` : ''}${l.start}</small></button>
+        <button class="dy-subj" data-act="open-class" data-id="${l.id}" data-date="${date}" title="${l.start}–${l.end}${l.room ? ' · ' + l.room : ''}">${s ? subjectLabel(s.id) : t('Class')}<small class="num">${l.was ? html`<i class="dy-swap" title="${t('instead of {name}', { name: subjName(l.was) })}">${icon('swap', 10)}</i>` : ''}${l.start}${live ? ' · Now' : ''}</small></button>
         ${hwCell(l.subjectId, r.hw, r.first, l.id)}
         <div class="dy-mark">${r.marks.map(diaryMark)}${r.first && !r.marks.length && date <= today ? html`<button class="dy-add" data-act="diary-grade" data-subject="${l.subjectId}" data-date="${date}" title="Add grade" aria-label="Add grade · ${subjName(l.subjectId)} · ${fmtDate(date)}">${icon('star', 14)}</button>` : ''}</div>
       </div>`; }) : d.off ? html`<div class="dy-empty off">${icon('sun', 15)}<span><b>${t('No school')}</b>${d.off.name ? html` · ${d.off.name}` : ''}</span></div>` : html`<div class="dy-empty">${t('No classes')}</div>`}

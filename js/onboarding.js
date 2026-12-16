@@ -23,16 +23,18 @@ function welcomeSky() {
   </div>`;
 }
 
-function welcomeHeader() {
-  const theme = document.documentElement.dataset.theme;
-  return html`<header class="welcome-header">
-    <div class="welcome-brand">
-      <svg viewBox="0 0 52 44" width="50" height="42" aria-hidden="true" fill="currentColor">
+const ORBIT_MARK = html`<svg viewBox="0 0 52 44" width="50" height="42" aria-hidden="true" fill="currentColor">
         <circle cx="25" cy="23" r="14.5"/>
         <path d="M10 25C-7 39 9 39 29 29Q43 22 49 14C53 8 44 10 40 11C57 10 24 28 9 31Q4 32 10 25Z"/>
         <path d="M10 29Q21 29 41 16Q29 27 10 32Z" fill="#192f66"/>
         <path d="M41 0Q42 7 48 7Q42 8 41 14Q40 8 34 7Q40 6 41 0Z" fill="#ffdfab"/>
-      </svg>
+      </svg>`;
+
+function welcomeHeader() {
+  const theme = document.documentElement.dataset.theme;
+  return html`<header class="welcome-header">
+    <div class="welcome-brand">
+      ${ORBIT_MARK}
       Studyspace Orbit
     </div>
     <div class="welcome-tools">
@@ -182,15 +184,11 @@ ACT['onb-finish'] = el => {
   if (state.profile.onboarded) return;
   const how = el.dataset.how;
   const profile = { name: onb.name, school: onb.school, grade: onb.grade, onboarded: true };
-  const settings = { theme: state.settings.theme, accent: state.settings.accent, gradeScale: state.settings.gradeScale };
+  const settings = { stillSky:onb.paused, theme: state.settings.theme, accent: state.settings.accent, gradeScale: state.settings.gradeScale };
   const done = () => {
     if (route.view === 'calendar') { requestRender(); return; }
     location.hash = route.view === 'edupage' ? '#/edupage' : '#/today';
     requestRender();
-    if (how !== 'fresh') return;
-    setTimeout(() => {
-      if (state.profile.onboarded && route.view==='today') toast('Ready to add your classes?', { ms:7000, action:'Set up timetable', onAction:()=>go('settings/timetable') });
-    },600);
   };
   if (how === 'demo') { state = normalizeState(demoState(profile, settings)); applySettings(); saveNow(); done(); return; }
   if (how === 'legacy') {
@@ -210,6 +208,6 @@ ACT['onb-finish'] = el => {
     });
     return;
   }
-  commit(s => { s.profile = profile; s.subjects = onbSubjects(); }, { noUndo: true });
+  commit(s => { s.profile = profile; s.settings.stillSky = onb.paused; s.subjects = onbSubjects(); }, { noUndo: true });
   saveNow(); done();
 };

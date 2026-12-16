@@ -156,22 +156,18 @@ ACT['bag-check'] = el => {
     if (!s.packing[date]) s.packing[date] = {};
     if (row.done) delete s.packing[date][id]; else s.packing[date][id] = true;
   });
+  if (!row.done && ui.unpackedDate === date) queueMicrotask(() => {
+    if (!el.isConnected) ($('.pack-row [data-act="bag-check"]') || $('[data-act="bag-unpacked"]'))?.focus({preventScroll:true});
+  });
 };
+ACT['bag-unpacked'] = el => setUI(u => {
+  u.unpackedDate = u.unpackedDate === el.dataset.date ? '' : el.dataset.date;
+});
 ACT['bag-date'] = el => go('bag/' + el.dataset.date);
 ON.change['bag-date'] = el => { if (validCalendarDate(el.value)) go('bag/' + el.value); else requestRender(); };
-function bagPreview(date = schoolBagDate()) {
-  const {list, done, tasks, exams} = bagDay(date);
-  const missing = list.length - done;
-  return html`<a class="bag-preview" href="#/bag/${date}">
-    <img src="icons/pack.svg" width="80" height="78" alt="">
-    <div class="grow">
-      <b>${list.length && !missing ? 'Bag packed' : 'School bag'} <span>· ${relDay(date)}</span></b>
-      <div>${[list.length ? done + '/' + list.length + ' packed' : 'Add a packing list', tasks.filter(isOpen).length && nt(tasks.filter(isOpen).length,'task due','tasks due'), exams.length && nt(exams.length,'exam','exams')].filter(Boolean).join(' · ')}</div>
-    </div>${icon('right',16)}
-  </a>`;
-}
 function packingPanel(day, data) {
   const {list,done,ids,lessons,exams} = data;
+  const unpacked = list.length > 1 && day === ui.unpackedDate;
   const off = dayOff(day);
   const label = [off ? off.name || 'No school' : lessons.length || !exams.length ? nt(lessons.length,'class','classes') : '',
     exams.length && nt(exams.length,'exam','exams'), lessons.length && 'Starts at ' + lessons[0].start].filter(Boolean).join(' · ');
@@ -183,11 +179,14 @@ function packingPanel(day, data) {
         <h2>${done === list.length && done ? 'All packed!' : 'Pack for ' + (Math.abs(diffDays(day,todayStr())) < 2 ? relDay(day).toLowerCase() : relDay(day))}</h2>
         <div class="pack-meter" aria-live="polite">${list.length ? html`<progress value="${done}" max="${list.length}" aria-label="Packed items"></progress> ${done} of ${list.length} packed` : 'Add what you need to take with you.'}</div>
       </div>
-      <img src="icons/pack.svg" alt="">
     </section>
     <section class="card pad packing-list">
       <div class="card-head"><h2 class="h2">Packing list</h2><button class="btn sm soft" data-act="bag-edit" data-date="${day}">${icon('plus',16)}Add item</button></div>
-      ${list.length ? list.map(row => html`<div class="pack-row" data-key="pack-${row.id}">
+      ${list.length > 1 ? html`<button class="packing-filter" aria-pressed="${String(unpacked)}" data-act="bag-unpacked" data-date="${day}">
+        ${icon(unpacked?'check':'list',15)}Only unpacked · ${list.length-done}
+      </button>` : ''}
+      ${unpacked && list.length === done ? html`<p class="small muted">Everything is packed. Turn off the filter to check your list.</p>` : ''}
+      ${list.length ? list.filter(row => !unpacked || !row.done).map(row => html`<div class="pack-row" data-key="pack-${row.id}">
         <button data-act="bag-check" data-date="${day}" data-id="${row.id}" role="checkbox" aria-checked="${String(row.done)}">
           <i>${icon('check',14)}</i>
           <span class="grow"><b>${row.title}</b>

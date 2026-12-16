@@ -23,7 +23,7 @@ function readPhoneTabs() {
 }
 let phoneTabs = readPhoneTabs();
 
-const LOGO = html`<span class="planet">${icon('orbit',29)}</span>`;
+const LOGO = html`<span class="planet">${ORBIT_MARK}</span>`;
 const DEFS = raw('<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><linearGradient id="orbitGrad" x1="0" y1="0" x2="1" y2="1"><stop stop-color="var(--accent)"/><stop offset="1" stop-color="var(--accent-2)"/></linearGradient></defs></svg>');
 
 function navCount(view) {
@@ -73,11 +73,35 @@ function startOfflineShell() {
   }).catch(() => { if (!workers.controller) setStatus('failed'); });
 }
 
-function workspaceNotice() {
-  if (PREVIEW) return html`<div class="sample-notice">
-    ${icon('eye', 18)}<span class="grow"><b>Sample week</b> <span>Changes reset on reload.</span></span>
-    <a class="btn sm" href="${new URLSearchParams(location.search).get('from')==='welcome'?'./index.html#/welcome':'./index.html'}">Exit preview ${icon('arrow',14)}</a>
+// The tour moves through working views of the disposable planner. It never
+// creates data or changes a student's saved navigation preferences.
+const SAMPLE_TOUR = [
+  ['today', 'Today', 'Open an assignment to see its steps.'],
+  ['day/bells', 'School day', 'Pick a lesson to capture homework.'],
+  ['notes', 'Notebook', 'Use Make cards to turn a note into flashcards.'],
+  ['cards', 'Flashcards', 'Try a five-card review.'],
+  ['focus', 'Focus', 'Start a timer and try Zen mode.'],
+  ['exams', 'Exams', 'Open the readiness ring to find topics to practise.'],
+  ['insights', 'Insights', 'Select a study day to see the work behind it.'],
+];
+function sampleGuide() {
+  const index = SAMPLE_TOUR.findIndex(([path]) => path.split('/')[0] === route.view);
+  const next = SAMPLE_TOUR[(index+1) % SAMPLE_TOUR.length];
+  const note = next[0] === 'notes' && (state.notes.find(n=>n.pinned) || state.notes[0]);
+  const exit = new URLSearchParams(location.search).get('from') === 'welcome' ? './index.html#/welcome' : './index.html';
+  return html`<div class="sample-notice" role="region" aria-label="Sample planner tour">
+    ${icon('orbit',21)}
+    <div class="grow"><b>Sample week${index<0?'':' · '+(index+1)+'/'+SAMPLE_TOUR.length}</b><span>Changes reset on reload.</span></div>
+    ${index >= 0 ? html`<span class="sample-hint" id="sample-tip">${SAMPLE_TOUR[index][2]}</span>` : ''}
+    <button class="btn sm sample-next" data-act="tour-next" ${index >= 0 ? raw('aria-describedby="sample-tip"') : ''} data-to="${note ? noteRoute(note.id) : next[0]}" aria-label="Next stop, ${next[1]}">
+      ${next[1]} ${icon('arrow',15)}
+    </button>
+    <a class="btn sm sample-exit" href="${exit}" aria-label="Exit preview" title="Exit preview">${icon('x',15)}<span>Exit preview</span></a>
   </div>`;
+}
+
+function workspaceNotice() {
+  if (PREVIEW) return sampleGuide();
   if (!storageOK) return html`<div class="banner" role="alert"><div class="grow"><b>${t('Changes could not be saved on this device')}</b><div class="small muted">${t('Export a copy before you close this tab.')}</div></div>
     <button class="btn sm" data-act="export">${icon('download',15)}${t('Export backup')}</button></div>`;
   if (navigator.onLine === false) return html`<div class="banner info" role="status"><div class="grow"><b>${t('Working offline')}</b>
@@ -96,7 +120,7 @@ function shellHTML(v) {
   return html`
   ${DEFS}
   <button class="skip-link" data-act="skip-nav">Skip to content</button>
-  <div class="shell ${sidebarHidden ? 'sidebar-hidden' : ''}" id="shell">
+  <div data-view="${route.view}" data-backdrop="${currentScene()}" class="shell ${state.settings.stillSky || currentScene() === 'quiet' ? 'sky-still' : ''} ${sidebarHidden ? 'sidebar-hidden' : ''}" id="shell">
     <aside class="side" id="side" ${sidebarHidden ? raw('inert') : ''}>
       <div class="side-brand"><a class="logo" href="#/today">${LOGO}<div class="logo-name">Orbit<small>Studyspace</small></div></a>${sidebarHidden ? '' : toggle}</div>
       <nav class="nav" aria-label="Workspace">
@@ -119,7 +143,7 @@ function shellHTML(v) {
     <div class="main">
       <header class="topbar ${scrollY > 6 ? 'scrolled' : ''}" id="topbar">
         ${sidebarHidden ? toggle : ''}
-        <a href="#/today" class="only-m topbar-home" aria-label="Orbit home">${icon('orbit', 24)}Orbit</a>
+        <a href="#/today" class="only-m topbar-home" aria-label="Orbit home">${ORBIT_MARK}Orbit</a>
         <div class="topbar-title">${t(v.title)}</div>
         <button class="searchbtn" data-act="palette" aria-label="Search workspace">${icon('search', 16)}<span>${t('Search or jump to…')}</span><kbd>${/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘K' : 'Ctrl K'}</kbd></button>
         <div class="grow"></div>
@@ -349,6 +373,14 @@ ACT['toggle-sidebar'] = () => {
   queueMicrotask(() => $('.sidebar-toggle')?.focus({ preventScroll: true }));
 };
 ACT['skip-nav'] = () => { $('main').focus({ preventScroll: true }); window.scrollTo(0, 0); };
+ACT['tour-next'] = el => {
+  if (!PREVIEW) return;
+  window.addEventListener('hashchange', () => queueMicrotask(() => {
+    window.scrollTo(0, 0);
+    $('.sample-next')?.focus({preventScroll:true});
+  }), {once:true});
+  go(el.dataset.to);
+};
 ACT.go = el => {
   if (el.dataset.to === 'focus' && route.view === 'focus') {
     $('.focus-stage')?.scrollIntoView({block:'start',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth'});
@@ -817,7 +849,7 @@ function boot() {
     if (lastMinute!==minute || day!==_lastDay) {
       lastMinute=minute;
       if (day!==_lastDay) { _lastDay=day; clearExpiredEduTasks(); requestRender(); return; }
-      if (['day','today','bag'].includes(route.view) && !ui.taskOpen && !ui.classSheet) requestRender();
+      if (['day','today','bag','diary'].includes(route.view) && !ui.taskOpen && !ui.classSheet) requestRender();
       else {
         const old = $('.day-link');
         if (old) {
@@ -838,7 +870,7 @@ function boot() {
     if (document.hidden) return;
     const day = todayStr();
     if (day !== _lastDay) { _lastDay = day; clearExpiredEduTasks(); requestRender(); return; }
-    if ((['today', 'calendar'].includes(route.view) || (route.view === 'tasks' && ['today', 'unscheduled'].includes(ui.tasks.filter))) && !modalStack.length && !ui.taskOpen) requestRender();
+    if ((['today', 'calendar'].includes(route.view) || (route.view === 'tasks' && $('.task-gap, .tasks-layout') && !ui.dragging)) && !modalStack.length && !ui.taskOpen) requestRender();
   }, 30000);
   matchMedia('(prefers-color-scheme: light)').addEventListener('change', () => { applySettings(); requestRender(); });
   /* paper is white: print in the light theme whatever is on screen, then put the chosen theme back */

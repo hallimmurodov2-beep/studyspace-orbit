@@ -33,6 +33,7 @@ function settingsLook() {
     </div>
     ${setRow(t('Accent colour'), cap(state.settings.accent), html`<div class="swatches" role="group" aria-label="Accent colour">${Object.entries(ACCENTS).map(([k, c]) => html`<button class="swatch ${state.settings.accent === k ? 'on' : ''}" style="--c:${c}" data-act="set-val" data-k="accent" data-v="${k}" aria-pressed="${String(state.settings.accent === k)}" aria-label="${k}" title="${cap(k)}">${icon('check', 16)}</button>`)}</div>`)}
     ${setRow('Today’s backdrop', scenes[currentScene()], html`<button class="btn sm" data-act="choose-scene">${icon('landscape',16)}Change</button>`)}
+    ${setRow('Pause scenery', 'Keep the illustrations still throughout your planner.', toggle('stillSky'), 'stillSky')}
     ${setRow('Phone shortcuts', 'Choose the three tabs between Today and More on this device.', html`<button class="btn sm" data-act="edit-tabs">Customize</button>`)}
     ${setRow(t('Sounds'), t('A soft chime when a session ends or a task is done.'), toggle('sound'), 'sound')}
   </section>`;

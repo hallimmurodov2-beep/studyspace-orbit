@@ -8,6 +8,15 @@ Orbit saves your planner in your browser. If you connect your student account, t
 Open the site, then use your browser's "Add to Home Screen" / "Install" to keep it like an app. It works offline
 after the first visit.
 
+## Orbit 7.0
+
+- [Explore a sample school day](https://hallimmurodov2-beep.github.io/studyspace-orbit/?preview&from=welcome#/today). Follow seven stops from Today to Insights, or try any tool. Changes in the sample reset when you reload.
+- Today switches from a sunlit campus to an evening observatory. Focus, Flashcards, Exams and School bag each have their own artwork. Change the backdrop, pause motion or choose Quiet in **Settings → Appearance**.
+- **Find time** suggests openings for an assignment around classes, study hours, timed exams, existing plans and logged work. Review the options and confirm a block or choose your own time. The deadline stays put.
+- Review five flashcards between classes. Retry difficult cards for practice without rescheduling them. In Focus, start the suggested task and check off its steps in Zen mode.
+- Select an exam’s readiness ring to practise topics below Solid. Choose a goal in Grades to try a forecast. In Insights, switch between a trend and a subject breakdown, open a day’s study history or plan a block near your most active hour.
+- Diary highlights the current lesson. Subject cards show approaching deadlines. School bag can show only what you still need to pack.
+
 ## Orbit 6.1
 
 - [Welcome to Orbit](https://hallimmurodov2-beep.github.io/studyspace-orbit/#/welcome) opens on an illustrated observatory at dusk. Choose light or dark mode, pause the sky, or use your device’s reduced motion setting.

@@ -30,7 +30,7 @@ function examBanner(e) {
         ${e.room ? html`<span>${icon('pin',15)}Room ${e.room}</span>` : ''}
       </div>
     </div>
-    <div class="exam-orbit" title="Readiness is the average of your topic confidence ratings.">
+    <button type="button" class="exam-orbit" data-act="exam-confidence" data-id="${e.id}" title="See topic confidence" aria-label="${r == null ? 'Add topics' : r+'% readiness, see topic confidence'}">
       <svg viewBox="0 0 160 160" aria-hidden="true" fill="none">
         <circle cx="80" cy="80" r="77" stroke="#ffffff40" stroke-dasharray="1 4"/>
         <ellipse cx="80" cy="80" rx="100" ry="37" transform="rotate(-26 80 80)" stroke="#e3dffe6e"/>
@@ -39,8 +39,8 @@ function examBanner(e) {
         <circle cx="-4" cy="119" r="5" fill="#fbc693"/><circle cx="166" cy="48" r="3" fill="#b0caff"/>
         <path fill="#ffeeae" d="M141 5 Q142 16 152 16 Q142 17 141 27 Q140 17 130 16 Q140 15 141 5"/>
       </svg>
-      <b class="num">${r == null ? (d || 'Today') : r+'%'}</b><small>${r == null ? (d ? tn(d,'day left','days left') : 'Exam day') : 'Readiness'}</small>
-    </div>
+      <b class="num">${r == null ? (d || 'Today') : r+'%'}</b><small>${r == null ? (d ? tn(d,'day left','days left') : 'Exam day') : 'Readiness'}${icon('right',11)}</small>
+    </button>
     <button class="btn icon ghost" data-act="exam-menu" data-id="${e.id}" aria-label="More options for ${e.title}">${icon('more',18)}</button>
     <div class="exam-launch">
       ${e.topics.length ? html`<button class="btn" data-act="exam-recall" data-id="${e.id}">${icon('play',14)}Practise topics</button>`
@@ -506,6 +506,37 @@ function openExamRecall(exam, queue = recallTopics(exam).map(tp => tp.id)) {
   });
 }
 
+// The ring reflects self-ratings. Keep this separate from a predicted mark.
+ACT['exam-confidence'] = el => {
+  const exam = byId(state.exams, el.dataset.id);
+  if (!exam) return;
+  if (!exam.topics.length) { ACT['exam-add-first'](el); return; }
+  const queue = recallTopics({topics:exam.topics.filter(tp=>tp.conf !== 3)});
+  openModal({
+    title:'Topic confidence',
+    body:html`<div class="confidence-detail">
+      <h3 class="h2">${exam.title}</h3>
+      <p class="small muted">${examReadiness(exam)}% readiness is your average confidence across all topics. Each topic contributes up to three points.</p>
+      ${CONF.map((name,level)=>{
+        const count = exam.topics.filter(tp=>(tp.conf || 0) === level).length;
+        return html`<div class="confidence-line"><span>${name}</span>
+          <div class="bar"><i style="width:${count/exam.topics.length*100}%"></i></div>
+          <b class="num">${count}</b></div>`;
+      })}
+      ${queue.length ? html`<p class="small muted">This round skips topics you marked Solid. It starts with <b>${queue[0].title}</b>.</p>` : html`<p class="small muted">Every topic is marked Solid. Try a mock test to check your recall.</p>`}
+    </div>`,
+    foot:html`<button class="btn primary" type="button" data-try-topics>${icon('play',14)}${queue.length ? 'Practise '+nt(queue.length,'topic','topics') : 'Mock test'}</button>`,
+    onMount:(root,entry) => {
+      root.querySelector('[data-try-topics]').onclick = () => {
+        closeModal(entry);
+        const live = byId(state.exams, exam.id);
+        if (!live) return;
+        if (queue.length) openExamRecall(live,queue.map(tp=>tp.id));
+        else ACT['exam-mock'](el);
+      };
+    },
+  });
+};
 ACT['exam-recall'] = el => { const exam = byId(state.exams, el.dataset.id); if (exam) openExamRecall(exam); };
 ACT['topic-note'] = el => {
   const exam = byId(state.exams, el.dataset.id), topic = byId(exam?.topics || [], el.dataset.t);

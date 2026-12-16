@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" data-theme="dark" data-accent="lagoon">
+<html lang="en" data-theme="dark" data-accent="cosmos">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -21,7 +21,7 @@
     var th = s.theme || 'auto';
     if (th === 'auto') th = matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
     document.documentElement.dataset.theme = th;
-    document.documentElement.dataset.accent = s.accent || 'lagoon';
+    document.documentElement.dataset.accent = s.accent || 'cosmos';
   } catch (e) {}
 })();
 </script>
@@ -49,6 +49,11 @@
 <link rel="stylesheet" href="css/lesson.css">
 <link rel="stylesheet" href="css/horizon.css">
 <link rel="stylesheet" href="css/welcome.css">
+<link rel="stylesheet" href="css/observatory.css">
+<link rel="stylesheet" href="css/observatory-focus.css">
+<link rel="stylesheet" href="css/observatory-cards.css">
+<link rel="stylesheet" href="css/observatory-progress.css">
+<link rel="stylesheet" href="css/observatory-gaps.css">
 </head>
 <body>
 <div id="app"><div class="boot"><div class="boot-ring"></div></div></div>

@@ -59,7 +59,6 @@ function schoolSpotlight(info, slot) {
   const subject = subjName(lesson.subjectId) || 'Class';
   const remaining = state.tasks.filter(x=>x.subjectId===lesson.subjectId && x.due===date && isOpen(x)).length;
   const progress = current ? 100 * (now-toMin(current.start))/(toMin(current.end)-toMin(current.start)) : 0;
-  const bag = !last && !current && bagDay(date);
   return html`<div class="upnext stack lesson-now">
     <div class="bell-kicker">${icon('bell',16)}${lesson.exam ? 'Exam' : current ? 'In class' : last ? 'Break' : 'First class'}
       <span>${current?'Ends':'Starts'} in ${bellTime(date,bell)}</span></div>
@@ -70,9 +69,8 @@ function schoolSpotlight(info, slot) {
     <div class="session-actions">
       <button class="btn primary ${current?'now-hw':''}" data-act="open-class" data-id="${lesson.id}" data-date="${date}">
         ${icon(current?'plus':'book',16)}${current?'Add homework':'Class details'}</button>
-      ${current ? html`<button class="btn soft" data-act="lesson-note" data-id="${lesson.id}" data-date="${date}">${icon('note',15)}Class note</button>`
-        : prev ? html`<button class="btn soft" data-act="open-class" data-id="${prev.id}" data-date="${date}">${icon('pen',15)}Last class</button>`
-        : html`<button class="btn soft" data-act="go" data-to="bag/${date}">${icon('bag',15)}${bag ? 'Packed '+bag.done+'/'+bag.list.length : 'School bag'}</button>`}
+      ${prev && !current ? html`<button class="btn soft" data-act="open-class" data-id="${prev.id}" data-date="${date}">${icon('pen',15)}Last class</button>`
+        : html`<button class="btn soft" data-act="lesson-note" data-id="${lesson.id}" data-date="${date}">${icon('note',15)}Class note</button>`}
     </div>
     ${current && next ? html`<button class="bell-follow" data-act="open-class" data-id="${next.id}" data-date="${date}">
       <span class="trunc">Next · ${next.start} ${subjName(next.subjectId)}${next.room?' in '+next.room:''}</span>${icon('right',14)}</button>` : ''}

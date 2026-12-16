@@ -4,12 +4,14 @@
 function timerRing(size, stroke) {
   const r = (size - stroke) / 2 - 6, c = 2 * Math.PI * r, p = Timer.progress();
   const isBreak = state.timer.mode !== 'focus';
-  // Draw both scales with dashed circles so ticking only updates the arc and the hand.
+  // The scale stays static. Only the arc and hand update while timing.
   return html`<svg class="timer-svg" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" aria-hidden="true">
     <circle cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" stroke="var(--dial-track)" stroke-width="${stroke}"/>
     <g fill="none">
       <circle cx="${size / 2}" cy="${size / 2}" r="${r - 16}" stroke="var(--line-2)" pathLength="60" stroke-dasharray=".10 .90" stroke-width="4"/>
-      <circle cx="${size / 2}" cy="${size / 2}" r="${r - 18}" stroke="var(--dial-mark)" pathLength="60" stroke-dasharray=".15 4.85" stroke-width="8"/>
+      <g transform="translate(${size / 2} ${size / 2})" stroke="var(--dial-mark)" stroke-width="2">
+        ${Array.from({ length: 12 }, (_, i) => html`<path d="M ${r - 22} 0 h 8" transform="rotate(${i * 30})"/>`)}
+      </g>
     </g>
     <circle data-timer-ring data-c="${c.toFixed(1)}" cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" stroke="${isBreak ? 'var(--ok)' : 'url(#orbitGrad)'}" stroke-width="${stroke}" stroke-linecap="round" stroke-dasharray="${c.toFixed(1)}" class="focus-progress" style="stroke-dashoffset:${(c * (1 - p)).toFixed(1)}"/>
     <g data-timer-dot style="transform-origin:50% 50%;transform:rotate(${(p * 360).toFixed(2)}deg)"><circle cx="${size / 2 + r}" cy="${size / 2}" r="${stroke / 2 + 3}" fill="#fff" stroke="${isBreak ? 'var(--ok)' : 'var(--accent)'}" stroke-width="3"/></g>
@@ -23,6 +25,21 @@ function focusControls() {
     <button class="btn icon ghost ${st === 'idle' ? 'invisible' : ''}" ${st === 'idle' ? raw('disabled') : ''} data-act="timer-reset" title="${t('Discard')}">${icon('reset', 18)}</button>
     <button class="btn primary lg focus-play" data-act="timer-toggle">${icon(st === 'running' ? 'pause' : 'play', 17)}${t(label)}</button>
     <button class="btn icon ghost ${st === 'idle' ? 'invisible' : ''}" ${st === 'idle' ? raw('disabled') : ''} data-act="timer-finish" title="${isBreak ? t('Skip break') : t('Finish and log')}">${icon(isBreak ? 'skip' : 'check', 18)}</button>
+  </div>`;
+}
+
+// Keep one actionable step in view in Zen. The assignment remains the source of truth.
+function zenStep(task) {
+  if (!task?.steps?.length || !isOpen(task)) return '';
+  const pending = task.steps.filter(step => !step.done);
+  const next = pending[0], previous = task.steps.find(step => step.id === ui.zenStep && step.done);
+  return html`<div class="zen-step" aria-live="polite">
+    ${next ? html`<button class="zen-next" data-key="zen-next-${next.id}" data-act="focus-step" data-id="${task.id}" data-step="${next.id}"
+        aria-label="Complete step · ${next.title}">
+      <i>${icon('check',16)}</i><span><small>${task.steps.length - pending.length} of ${task.steps.length} done</small>${next.title}</span>
+    </button>` : html`<span class="zen-done">${icon('check',17)}All steps complete</span>`}
+    ${previous ? html`<button class="btn sm ghost" data-act="focus-step" data-id="${task.id}" data-step="${previous.id}"
+      aria-label="Undo step · ${previous.title}">${icon('undo',15)}${t('Undo')}</button>` : ''}
   </div>`;
 }
 
@@ -40,7 +57,9 @@ function focusDesk(tasks) {
   const { task, subjectId, key, note } = focusContext();
   const steps = task?.steps || [], done = steps.filter(step => step.done).length;
   const choices = task && !isOpen(task) ? [task, ...tasks] : tasks;
-  const hint = !task && !Timer.active() && tasks.find(x => !subjectId || x.subjectId === subjectId);
+  const tm = state.timer;
+  const hint = !task && !Timer.active() && Timer.isFocus() && !tm.followQueue && tasks.find(x => !subjectId || x.subjectId === subjectId);
+  const duration = tm.flow ? t('Flow') : fmtDur(tm.total / MIN || state.settings.focusMin);
   const logged = task ? sum(state.sessions.filter(x => x.taskId === task.id), x => x.min) : 0;
   const editor = document.activeElement;
   if (editor?.dataset.input === 'focus-pad' && editor.dataset.context === key && editor.dataset.id !== (note?.id || '')) {
@@ -58,9 +77,12 @@ function focusDesk(tasks) {
         </label>
         ${!task ? html`<label class="field"><select class="select" aria-label="Subject" data-change="timer-subject">${subjectOptions(subjectId, 'Any subject')}</select></label>` : ''}
       </div>
-      ${hint ? html`<button class="desk-suggest" data-act="focus-pick" data-id="${hint.id}">
-        ${subjGlyph(hint.subjectId,'sm')}<span class="grow"><small>Suggested task</small><b>${hint.title}</b></span>${icon('right',16)}
-      </button>` : ''}
+      ${hint ? html`<div class="desk-launch">
+        <button class="desk-suggest" data-act="focus-pick" data-id="${hint.id}" title="Select this task">
+          ${subjGlyph(hint.subjectId,'sm')}<span class="grow"><small>Suggested task</small><b>${hint.title}</b></span>
+        </button>
+        <button class="btn sm soft" data-act="focus-launch" data-id="${hint.id}" title="Start ${duration}" aria-label="Start ${duration} · ${hint.title}">${icon('play',14)}${duration}</button>
+      </div>` : ''}
       ${task ? html`<div data-key="focus-steps-${task.id}" class="desk-steps">
         <div class="row wrap desk-meta">${subjChip(subjectId)}${dueChip(task, true)}
           ${logged || task.est ? html`<span>${icon('clock',14)}${logged ? fmtDur(logged) + ' logged' : fmtDur(task.est) + ' estimate'}</span>` : ''}
@@ -101,10 +123,21 @@ ACT['focus-pick'] = el => {
   commit(s => { s.timer.followQueue=false; s.timer.taskId = task.id; s.timer.subjectId = task.subjectId; }, { noUndo:true });
   queueMicrotask(() => $('[data-change="timer-task"]')?.focus({ preventScroll:true }));
 };
+ACT['focus-launch'] = el => {
+  const task = byId(state.tasks, el.dataset.id), tm = state.timer;
+  if (!task || !isOpen(task) || Timer.active() || !Timer.isFocus() || tm.followQueue) return;
+  Timer.start({ taskId:task.id, minutes:tm.total / MIN });
+  queueMicrotask(() => {
+    $('.focus-stage .focus-play')?.focus({ preventScroll:true });
+    $('.focus-stage')?.scrollIntoView({ block:'nearest' });
+  });
+};
 ACT['focus-step'] = el => {
   const task = byId(state.tasks, el.dataset.id);
   const step = task && byId(task.steps, el.dataset.step);
-  if (step && task.id === state.timer.taskId) commit(() => { step.done = !step.done; });
+  if (!step || task.id !== state.timer.taskId) return;
+  if (ui.zen) ui.zenStep = step.done ? '' : step.id;
+  commit(() => { step.done = !step.done; });
 };
 ON.submit['focus-add-step'] = (form,e) => {
   e.preventDefault();
@@ -184,6 +217,16 @@ VIEWS.focus = {
     const tasks = openTasks().slice().sort((a, b) => taskScore(b) - taskScore(a));
     const label = isBreak ? (st === 'idle' ? t('Take a real break') : t('Step away from the screen')) : task?.title || subjName(tm.subjectId) || (st === 'idle' ? t('Ready when you are') : t('Deep work'));
     const cyclePos = (tm.cycle || 0) % s.longEvery;
+    const backdrop = currentScene() === 'quiet' ? 'quiet' : 'reading-room';
+    const dial = (zen = false) => html`<div class="timer-wrap">
+      ${timerRing(320, 4)}
+      <div class="timer-center">
+        <div class="eyebrow">${st === 'paused' ? t('Paused') : isBreak ? t('Break') : tm.flow ? t('Flow') : t('Focus')}</div>
+        <div class="timer-clock num ${zen ? 'zen-clock' : ''} ${longClock ? 'wide' : ''}" data-clock role="timer">${Timer.clock()}</div>
+        <div class="timer-label ${zen ? 'zen-label' : 'trunc'}" title="${label}">${label}</div>
+        <div class="cycle" title="${t('Sessions until a long break')}">${Array.from({ length: s.longEvery }, (_, i) => html`<i class="${i < cyclePos ? 'on' : ''}"></i>`)}</div>
+      </div>
+    </div>`;
 
     return html`
     <div class="page-head focus-heading">
@@ -192,21 +235,16 @@ VIEWS.focus = {
     </div>
     <div class="focus-layout">
       <div class="col focus-console">
-      <section class="card focus-stage ${isBreak ? 'break' : ''} ${st}">
+      <section class="card focus-stage focus-sky ${isBreak ? 'break' : ''} ${st}" data-sky="${backdrop}">
         <div class="seg" role="group" aria-label="${t('Timer mode')}">${modes.map(([k, l, ic]) => html`<button class="${modeKey === k ? 'on' : ''}" aria-pressed="${String(modeKey === k)}" data-act="timer-mode" data-m="${k}" ${st !== 'idle' ? raw('disabled') : ''}>${icon(ic, 14)}${t(l)}</button>`)}</div>
-        <div class="timer-wrap">
-          ${timerRing(320, 7)}
-          <div class="timer-center">
-            <div class="eyebrow">${st === 'paused' ? t('Paused') : isBreak ? t('Break') : tm.flow ? t('Flow') : t('Focus')}</div>
-            <div class="timer-clock num ${longClock ? 'wide' : ''}" data-clock role="timer">${Timer.clock()}</div>
-            <div class="timer-label trunc" title="${label}">${label}</div>
-            <div class="cycle" title="${t('Sessions until a long break')}">${Array.from({ length: s.longEvery }, (_, i) => html`<i class="${i < cyclePos ? 'on' : ''}"></i>`)}</div>
-          </div>
-        </div>
+        ${dial()}
         ${focusControls()}
-        ${endTime ? html`<div class="small muted row num">${icon('clock', 15)}${t('Ends at {time}', {time: endTime})}</div>` : ''}
-        ${block ? html`<div class="small muted">${t('Study block')} · ${focusBlockTime(block)}</div>` : ''}
-        ${st === 'idle' && !isBreak && !tm.flow ? focusDurations(tm) : ''}
+        ${st === 'idle' && !isBreak && !tm.flow ? focusDurations(tm) : html`
+          <div class="focus-caption small muted">
+            ${endTime ? html`<span class="row num">${icon('clock', 15)}${t('Ends at {time}', {time: endTime})}</span>` : ''}
+            ${tm.flow ? html`<span>Flow counts up until you finish.</span>` : ''}
+            ${block ? html`<span>${t('Study block')} · ${focusBlockTime(block)}</span>` : ''}
+          </div>`}
       </section>
       ${queueBanner()}
       <section class="card pad focus-opts desk-sound">
@@ -245,14 +283,12 @@ VIEWS.focus = {
             : html`<div class="small muted">${t('Your first completed session will appear here.')}</div>`}
         </section>
     </div>
-    ${ui.zen ? html`<div class="zen ${isBreak ? 'break' : ''}" role="dialog" aria-modal="true" aria-label="${t('Zen mode')}" data-keydown="zen">
-      <div class="zen-aurora"></div>
+    ${ui.zen ? html`<div class="zen focus-sky ${isBreak ? 'break' : ''} ${st}" data-sky="${backdrop}" role="dialog" aria-modal="true" aria-label="${t('Zen mode')}" data-keydown="zen">
       <button class="btn ghost zen-exit" data-act="zen">${icon('shrink', 16)}${t('Exit')}</button>
       <div class="zen-body">
-        <div class="eyebrow">${st === 'paused' ? t('Paused') : isBreak ? t('Break') : tm.flow ? t('Flow') : t('Focus')}</div>
-        <div class="zen-clock num ${longClock ? 'wide' : ''}" data-clock role="timer">${Timer.clock()}</div>
-        <div class="zen-label">${label}</div>
+        ${dial(true)}
         ${focusControls()}
+        ${isBreak ? '' : zenStep(task)}
       </div>
     </div>` : ''}`;
   },
@@ -269,7 +305,7 @@ ACT['timer-finish'] = () => Timer.finish();
 ACT['timer-mode'] = el => { const m = el.dataset.m; if (m === 'flow') Timer.setMode('focus', true); else Timer.setMode(m, false); };
 ACT['timer-len'] = el => pickFocusMinutes(+el.dataset.n);
 ACT.zen = () => {
-  setUI(u => { u.zen = !u.zen; });
+  setUI(u => { u.zen = !u.zen; u.zenStep = ''; });
   if (!ui.zen) queueMicrotask(() => $('.page-head [data-act="zen"]')?.focus({ preventScroll: true }));
 };
 ON.keydown.zen = (el, e) => {

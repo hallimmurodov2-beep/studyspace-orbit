@@ -154,6 +154,24 @@ function gradeHighlight(label, row) {
   </a>`;
 }
 
+// Direct the forecast at a current, unfinished goal. A low grade can still
+// meet the student's target, and a final mark can no longer be changed.
+function nextGradeGoal(rows, range) {
+  const candidates = rows.map(row=>({subject:row.s, status:goalStatus(row.s.id,range)}))
+    .filter(({status})=>status && !status.final && !status.met && status.need != null)
+    .sort((a,b)=>a.status.need-b.status.need);
+  const pick = candidates[0];
+  if (!pick) return '';
+  const {subject,status} = pick;
+  const detail = Number.isFinite(status.need) ? 'Aim for '+status.need+' next' : 'Try a forecast';
+  return html`<button class="card pad stat click grade-highlight next-grade-goal" data-act="grade-forecast" data-s="${subject.id}" data-term="${range.id}"
+    title="${subject.name} · Try scores toward a goal of ${status.goal}. The estimate uses a single grade with weight 1.">
+    <span class="eyebrow">Goal of ${status.goal} ${icon('arrow',15)}</span>
+    <span class="row">${subjGlyph(subject.id)}
+      <span class="grow"><span class="h3 trunc">${subject.name}</span><span class="small num">${detail}</span></span>
+    </span></button>`;
+}
+
 function reportCard() {
   const ts = state.terms.slice().sort((a, b) => a.start.localeCompare(b.start));
   const range = gradeRange();
@@ -204,7 +222,7 @@ VIEWS.grades = {
           ${ring((overall || 0) / scale, 48, 5, 'var(--accent)', icon('star', 17))}</div></div>
       <div class="card pad stat"><div class="eyebrow">${t('Grades recorded')}</div><div class="big-num" style="margin-top:12px">${inTerm.length}</div><div class="small muted">${t('across {n}', { n: nt(rows.filter(r => r.gs.length).length, 'subject', 'subjects') })}</div></div>
       ${best ? gradeHighlight(t('Strongest'), best) : ''}
-      ${weak && weak !== best ? gradeHighlight(t('Needs attention'), weak) : ''}
+      ${(daysLeft != null && nextGradeGoal(rows,range)) || (weak && weak !== best ? gradeHighlight(t('Lowest average'), weak) : '')}
     </div>` : ''}
     ${!state.subjects.length ? html`<div class="card">${emptyState('star', t('Add your subjects first'), t('Grades are grouped by subject.'), html`<a class="btn primary" href="#/subjects">${t('Go to subjects')}</a>`)}</div>`
       : year ? reportCard()

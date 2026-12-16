@@ -170,7 +170,7 @@ function upNext(slot, session) {
       ${left ? html`<span>${fmtDur(left)} ${logged ? 'remaining' : 'estimated'}</span>` : logged ? html`<span>${fmtDur(logged)} logged</span>` : ''}</div>
     ${step ? html`<div class="session-step">${icon('list', 15)}<span class="trunc">${step.title}</span></div>` : ''}
     <div class="session-budget" role="group" aria-label="Time available for this session">
-      <span>Time available</span><div class="budget-options">
+      <span>I have</span><div class="budget-options">
       ${lengths.map(n => html`<button type="button" data-act="today-budget" data-budget="${n}" aria-pressed="${String(Math.min(budget,cap) === n)}">${n} min</button>`)}
       </div>
     </div>
@@ -324,8 +324,8 @@ ACT['day-task'] = el => openQuickAdd('', { due: el.dataset.date });
 ACT['day-block'] = el => openEventModal({ date: el.dataset.date });
 ACT['jump-exam'] = el => showExam(el.dataset.id);
 
-const scenes = { harbour:'Harbour', valley:'Valley', desk:'Study desk', quiet:'Quiet' };
-function currentScene() { return Object.hasOwn(scenes, state.settings.scene) ? state.settings.scene : 'harbour'; }
+const scenes = { campus:'Campus', summit:'Stargazing', harbour:'Harbour', valley:'Valley', desk:'Study desk', quiet:'Quiet' };
+function currentScene() { return Object.hasOwn(scenes, state.settings.scene) ? state.settings.scene : 'campus'; }
 function chooseScene() {
   openModal({
     title:'Today’s backdrop',
@@ -333,7 +333,7 @@ function chooseScene() {
       <button type="button" data-scene-choice="${key}" aria-pressed="${String(currentScene()===key)}">
         <span class="scene-sample"></span><b>${label}</b>${icon('check',15)}
       </button>`)}</div>
-      <p class="hint">Harbour, Valley and Study desk change with the time of day. Quiet keeps a plain background.</p>`,
+      <p class="hint">Campus follows the day from sunrise to stargazing. Choose Stargazing for a permanent night sky or Quiet for plain backgrounds.</p>`,
     onMount: (root,entry) => {
       root.querySelectorAll('[data-scene-choice]').forEach(b => b.onclick = () => {
         commit(s=>{ s.settings.scene = b.dataset.sceneChoice; },{noUndo:true});
@@ -344,6 +344,37 @@ function chooseScene() {
   });
 }
 ACT['choose-scene'] = chooseScene;
+
+ACT['toggle-sky'] = () => setSetting('stillSky', !state.settings.stillSky);
+
+function campusSky(phase) {
+  const scene = currentScene();
+  if (scene !== 'campus' && scene !== 'summit') return '';
+  const daylight = scene === 'campus' && phase === 'day';
+  const points = daylight ? [[47,73],[63,81],[89,83],[76,66],[68,71],[94,59]] :
+    [[56,71],[72,82],[77,62],[84,66],[90,78],[71,63],[88,50],[61,69]];
+  const stars = [[42,29],[47,12],[55,21],[69,18],[78,28],[83,12],[51,37],[74,40],[30,17]];
+  const paused = state.settings.stillSky;
+  return html`<div class="campus-sky ${daylight?'sunrise':'sunset'}" aria-hidden="true" data-key="landscape-${daylight ? 'day' : 'night'}" data-keep>
+    ${daylight ? '' : html`${stars.map(([x,y],i)=>html`<i class="sky-star" style="left:${x}%;top:${y}%;animation-delay:-${i*.77}s"></i>`)}
+      <i class="sky-meteor"></i><i class="sky-lamp"></i>`}
+    ${points.map(([x,y],i)=>html`<i class="sky-ember" style="left:${x}%;top:${y}%;animation-delay:-${i*1.29}s"></i>`)}
+  </div>
+  <button type="button" data-act="toggle-sky" class="pause-sky" title="${paused?'Play scenery':'Pause scenery'}" aria-label="${paused?'Play scenery':'Pause scenery'}">${icon(paused?'play':'pause',15)}</button>`;
+}
+
+function todayShortcuts(agenda, slot, focus, goal) {
+  const due = dueCount(), bag = bagDay(schoolBagDate());
+  const pending = agenda.filter(a=>!a.done && toMin(a.end)>slot.now).length;
+  return html`<div class="jump-row quick-day">
+    <button data-act="today-schedule">${icon('calendar',20)}<div>Schedule<small>${pending ? pending+' left' : agenda.length ? 'All clear' : 'Plan day'}</small></div></button>
+    <button data-act="go" data-to="focus">${icon('timer',20)}<div>Focus<small>${focus>=goal?'Goal met':focus+' / '+goal+'m'}</small></div></button>
+    ${due ? html`<button data-act="study" data-deck="" data-limit="5" aria-label="Review ${nt(Math.min(due,5),'card','cards')} of ${due} due">${icon('cards',20)}<div>${nt(Math.min(due,5),'card','cards')}<small>${due} due</small></div></button>` :
+      state.cards.length ? html`<button data-act="quiz-start">${icon('zap',20)}<div>Quiz<small>Practise</small></div></button>` :
+      html`<button data-act="new-card">${icon('cards',20)}<div>New card<small>Flashcards</small></div></button>`}
+    <button data-act="go" data-to="bag">${icon('bag',20)}<div>School bag<small>${bag.list.length ? bag.done+'/'+bag.list.length+' packed' : 'Add items'}</small></div></button>
+  </div>`;
+}
 
 function studyShelf() {
   const mistakes = quizMistakeCount();
@@ -382,48 +413,38 @@ VIEWS.today = {
     const ws = weekStart(today);
     const week = [0, 1, 2, 3, 4, 5, 6].map(i => { const d = addDays(ws, i); return { d, min: focusMinOn(d) }; });
     const weekMax = Math.max(goal, ...week.map(w => w.min));
-    const nLessons = agenda.filter(a => a.kind === 'lesson' && toMin(a.end) > slot.now).length;
-    const overdue = tasks.filter(isOverdue).length;
-    const parts = [nLessons && nt(nLessons, 'class left', 'classes left'), tasks.length && nt(tasks.length, 'task', 'tasks'), overdue && overdue + ' overdue'].filter(Boolean);
+
     const unplanned = filterTasks('unscheduled').length;
     const timetable = schoolClock(today,slot.now);
     const lesson = schoolSpotlight(timetable,slot);
     const nextSession = lesson || upNext(slot,session);
     const review = timetable.phase==='after' || (!timetable.next && !timetable.current && slot.now>=900);
-    const firstRun = !state.lessons.length && !state.tasks.length && !state.exams.length;
-    const page = review ? 'day/review' : 'day/bells';
+    const firstRun = !state.lessons.length && !state.tasks.length && !state.exams.length && !state.notes.length && !state.cards.length && !state.events.length && !state.sessions.length;
+    const phase = slot.now < 360 || slot.now >= 1200 ? 'night' : slot.now >= 1020 ? 'dusk' : 'day';
     const off = dayOff(today);
 
     return html`
     <div class="page-head today-head">
       <div>
-        <div class="today-date">${fmtDate(today, 'long')}${st?html`<span class="mobile-streak">${icon('flame',14)}${st}-day streak</span>`:''}</div>
-        <h1 class="h1">${greeting()}</h1>
-        <div class="sub">${off ? html`<span class="chip warn off-chip">${icon('sun', 12)}${t('No school today')}${off.name ? ` · ${off.name}` : ''}</span> ` : ''}${parts.length ? parts.join('  ·  ') : off ? '' : t('You’re all caught up for today.')}</div>
+        <div class="today-date">${fmtDate(today, 'long')}${st?html`<a href="#/insights" class="mobile-streak">${icon('flame',14)}${st}-day streak</a>`:''}</div>
+        <h1 class="h1">${greeting()}<svg class="greeting-light" aria-hidden="true" viewBox="0 0 38 36"><path fill="currentColor" d="M14 5Q15 19 28 20Q15 22 14 35Q12 22 0 20Q12 19 14 5ZM30 0Q31 8 38 9Q31 10 30 18Q29 10 22 9Q29 8 30 0Z"/></svg></h1>
+        ${off ? html`<span class="chip warn off-chip">${icon('sun', 12)}${t('No school today')}${off.name ? ` · ${off.name}` : ''}</span>` : ''}
       </div>
       <div class="row">
-        ${st ? html`<span class="chip streak" title="${t('Days in a row with study activity')}">${icon('flame', 14)}${st}-day streak</span>` : ''}
+        ${st ? html`<a href="#/insights" class="chip streak" title="${t('Days in a row with study activity')}">${icon('flame', 14)}${st}-day streak</a>` : ''}
         <button class="btn" data-act="plan-day" title="Plan my week" aria-label="Plan my week">${icon('sparkles', 16)}${t('Plan my week')}</button>
       </div>
     </div>
 
     ${fileBackupBanner()}
-    <div class="day-stage" data-scene="${currentScene()}" data-phase="${slot.now<360 || slot.now>=1200 ? 'night' : slot.now>=1020 ? 'dusk' : 'day'}">
+    <div class="day-stage" data-scene="${currentScene()}" data-phase="${phase}">
         <section class="card orbit-card today-brief ${slot.now >= 360 && slot.now < 1080 ? 'daylight' : ''}" aria-label="${lesson?'School schedule':'Next study session'}">
           <button type="button" data-act="choose-scene" class="change-scene" aria-label="Change backdrop" title="Change backdrop">${icon('landscape',18)}</button>
+          ${campusSky(phase)}
           ${nextSession || html`<div class="upnext stack class-brief">${nowPanel(agenda, slot)}</div>`}
         </section>
     </div>
-    <div class="jump-row">
-          ${slot.cur?.kind==='lesson' ? html`<button data-act="new-grade" data-subject="${slot.cur.subjectId}">${icon('star',16)}Add grade</button>` :
-            html`<button data-act="new-note" data-subject="${slot.cur?.subjectId || ''}">${icon('pen',16)}New note</button>`}
-          <button data-act="today-schedule">${icon('calendar',16)}Schedule</button>
-          ${state.cards.length ? html`<button data-act="quiz-start">${icon('zap',16)}Quiz</button>`
-            : html`<button data-act="new-card">${icon('cards',16)}New card</button>`}
-          <button data-act="go" data-to="bag">${icon('bag',18)}<span>School bag</span></button>
-          <button class="hide-m" data-act="go" data-to="calendar/month/${today}">${icon('calendar',17)}Month view</button>
-          <button class="day-open" data-act="go" data-to="${page}" aria-label="${review?'Day review':'School day'}">${icon(review?'moon':'bell',17)}${review?'Day review':'School day'}</button>
-    </div>
+    ${firstRun ? '' : todayShortcuts(agenda, slot, focus, goal)}
     <div class="today-grid">
       <div class="col day-main">
         ${queueBanner()}
@@ -431,12 +452,10 @@ VIEWS.today = {
           ${icon('clock',17)}<span class="grow trunc"><b>${slot.next.start}</b> · ${slot.next.title}${slot.next.room ? ' · Room ' + slot.next.room : ''}</span>${icon('right',16)}
         </button>` : ''}
         ${firstRun ? html`<section class="card pad first-week">
-           <h2 class="h2">Set up your first school day</h2>
-           <p class="small muted">Choose each period from your subjects, or paste a timetable for the week.</p>
-           <div class="row wrap"><button class="btn soft" data-act="build-day">${icon('school',16)}Build a day</button>
-           <button class="btn" data-act="paste-timetable">${icon('list',16)}Paste week</button></div>
-         </section>` : ''}
-        <section class="card pad home-work">
+           <h2 class="h2">Already have a timetable?</h2>
+           <p class="small muted">Paste the week from your school, then check each lesson before adding it.</p>
+           <button class="btn soft" data-act="paste-timetable">${icon('list',16)}Paste timetable</button>
+         </section>` : html`<section class="card pad home-work">
           <div class="card-head">
             <h2 class="h2">Today’s tasks <span class="work-count">${tasks.length}</span></h2>
             ${tasks.length ? html`<button class="btn sm soft today-queue" data-act="edit-queue" aria-label="Study queue">${icon('queue',16)}${focusQueue().length?'Edit queue':'Study queue'}</button>`:''}
@@ -445,14 +464,15 @@ VIEWS.today = {
           ${tasks.length || doneToday.length ? html`<div class="work-meter" role="progressbar" aria-label="Today's tasks completed" aria-valuenow="${doneToday.length}" aria-valuemax="${Math.max(1,tasks.length + doneToday.length)}"><i style="width:${Math.round(100*doneToday.length/Math.max(1, tasks.length+doneToday.length))}%"></i></div>` : ''}
           ${tasks.length ? html`<div class="tasklist" id="plate-tasks">${(expanded ? tasks : tasks.slice(0, 8)).map(x => taskRow(x, { studyStart: blocks.get(x.id)?.start }))}</div>`
             : html`<div class="empty" style="padding:18px 10px"><b>${doneToday.length ? t('All done for today') : t('Nothing due today')}</b><p>${doneToday.length ? t('{n} finished. Enjoy the breathing room.', { n: nt(doneToday.length, 'task', 'tasks') }) : 'Add homework here or choose a work day in Tasks.'}</p></div>`}
+          ${findTimeButton(tasks)}
           ${tasks.length > 8 ? html`<button class="btn sm ghost" data-act="expand-plate" aria-controls="plate-tasks" aria-expanded="${String(expanded)}">${expanded ? t('Show less') : t('Show {n} more', { n: tasks.length - 8 })}</button>` : ''}
           ${doneToday.length ? html`<button class="finished-toggle" data-act="today-finished" aria-expanded="${String(showFinished)}" aria-controls="plate-finished">${icon('tasks', 16)}${doneToday.length} completed today ${icon('down', 14)}</button>
             <div id="plate-finished" ${showFinished ? '' : raw('hidden')}>${showFinished ? doneToday.map(task => taskRow(task)) : ''}</div>` : ''}
           <form class="quick inline" data-submit="inline-add" data-due="${today}" style="margin-top:12px">${icon('plus', 17)}<input name="q" aria-label="Add a task for today" autocomplete="off" placeholder="${t('Add a task for today…')}"><button class="btn icon sm primary" aria-label="Save task">${icon('arrow', 16)}</button></form>
-        </section>
+        </section>`}
 
-        ${review ? html`<a class="evening-link" href="#/day/review">${icon('moon',22)}
-          <span class="grow"><b>Get ready for tomorrow</b><small>Review unfinished work, notes and packing</small></span>${icon('right',17)}</a>`:bagPreview()}
+        ${review && !firstRun ? html`<a class="evening-link" href="#/day/review">${icon('moon',22)}
+          <span class="grow"><b>Get ready for tomorrow</b><small>Review unfinished work, notes and packing</small></span>${icon('right',17)}</a>`:''}
         ${unplanned ? html`<a class="arrange-work" href="#/tasks/unscheduled">${icon('inbox',18)}<span class="grow">${nt(unplanned,'task without a plan','tasks without a plan')}</span>Choose dates ${icon('right',15)}</a>` : ''}
         ${exams.length ? html`<section class="card pad">
           <div class="card-head"><h2 class="h2">${t('Exams ahead')}</h2><a class="btn sm ghost" href="#/exams">${t('All')}${icon('right', 14)}</a></div>
@@ -469,7 +489,7 @@ VIEWS.today = {
 
       <div class="col day-aside">
         ${dailySchedule(today,slot)}
-        <section class="card pad today-goal">
+        ${firstRun ? '' : html`<section class="card pad today-goal">
           <div class="card-head"><h2 class="h2">Focus goal</h2><a class="btn sm ghost" href="#/insights">Insights ${icon('right', 14)}</a></div>
           <div class="row" style="gap:18px">
             ${dayOrbit(today)}
@@ -483,7 +503,7 @@ VIEWS.today = {
         </section>
 
         ${studyShelf()}
-        ${yearCard()}
+        ${yearCard()}`}
         ${backupBanner()}
 
       </div>

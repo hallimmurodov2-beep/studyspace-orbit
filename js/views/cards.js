@@ -2,8 +2,10 @@
 /* ───────────── Flashcards: decks, spaced repetition, study mode ───────────── */
 
 const masteryLevels = [
-  ['mature', 'Mature', 'var(--ok)'], ['young', 'Young', 'var(--accent)'],
-  ['learning', 'Learning', 'var(--warn)'], ['fresh', 'New', 'var(--surface-3)'],
+  ['mature', 'Mature', 'var(--ok)', 'Mature cards have at least 21 days between reviews.'],
+  ['young', 'Young', 'var(--accent)', 'Young cards have fewer than 21 days between reviews.'],
+  ['learning', 'Learning', 'var(--warn)', 'Learning cards need another pass before their next scheduled review.'],
+  ['fresh', 'New', 'var(--surface-3)', 'New cards have never been rated in a review.'],
 ];
 function masteryBar(st) {
   if (!st.total) return html`<div class="bar"></div>`;
@@ -12,11 +14,13 @@ function masteryBar(st) {
 }
 function masteryLegend(st, deckId = '') {
   const filter = activeCardFilter(deckId);
+  const stage = deckId && masteryLevels.find(([key]) => key === filter);
   return html`<div class="mastery-legend" ${deckId ? raw('role="group" aria-label="Filter by learning stage"') : ''}>${masteryLevels.map(([key, label, color]) => {
     const content = html`<i style="background:${color}"></i>${t(label)} <b class="num">${st[key]}</b>`;
     return deckId ? html`<button data-act="filter-cards" data-deck="${deckId}" data-level="${key}" aria-pressed="${String(filter === key)}" ${!st[key] && key !== filter ? raw('disabled') : ''}>${content}</button>`
       : html`<span>${content}</span>`;
-  })}</div>`;
+  })}</div>
+  ${stage ? html`<p class="stage-tip small muted">${stage[3]}</p>` : ''}`;
 }
 function cardStatus(c) {
   if (c.state === 'new') return html`<span class="chip">${t('New')}</span>`;
@@ -25,37 +29,78 @@ function cardStatus(c) {
   return d <= 0 ? html`<span class="chip accent">${t('Due')}</span>` : html`<span class="chip ${c.ivl >= 21 ? 'ok' : ''}">${daysAway(d)}</span>`;
 }
 
+function reviewIllustration() {
+  return html`<div class="review-art" aria-hidden="true">
+    <svg viewBox="0 0 360 224" fill="none">
+      <g stroke="#accbff" stroke-width=".8">
+        <ellipse cx="178" cy="112" rx="176" ry="63" transform="rotate(-18 178 112)" opacity=".49"/>
+        <ellipse cx="178" cy="112" rx="150" ry="89" transform="rotate(20 178 112)" opacity=".23" stroke-dasharray="3 5"/>
+      </g>
+      <g fill="#ffddab"><circle cx="27" cy="118" r="4"/><circle cx="292" cy="33" r="3"/></g>
+      <path fill="#caedff" d="M73 34q1 10 10 11-9 1-10 11-1-10-10-11 9-1 10-11m218 126q1 12 12 13-11 1-12 13-1-12-12-13 11-1 12-13"/>
+      <circle cx="110" cy="196" r="2" fill="white"/>
+    </svg>
+    <span>${icon('atom', 38)}</span><span>${icon('sigma', 38)}</span><span>${icon('orbit', 58)}</span>
+  </div>`;
+}
+
+function reviewHero() {
+  const stats = deckStats(state.cards), fresh = Math.min(stats.fresh, newLeftToday());
+  const due = stats.due + fresh, answers = state.reviewLog[todayStr()] || 0;
+  let next = '';
+  if (!due) {
+    const first = state.cards.reduce((date, c) => c.state !== 'new' && c.due < date ? c.due : date, Infinity);
+    next = stats.fresh && state.settings.newPerDay ? 'Next review tomorrow' :
+      Number.isFinite(first) ? 'Next review ' + fmtDate(new Date(first), 'short') : 'New cards paused in Settings';
+  }
+  return html`<section class="card pad review-hero">
+    <div class="review-kicker">${icon('cards', 16)}Today’s review</div>
+    <h2 class="h2">${due ? nt(due, 'card', 'cards') + ' ready' : 'All caught up'}</h2>
+    <div class="review-info">
+      ${due ? html`<span>${stats.due} scheduled · ${fresh} new</span>
+        <span>${icon('clock', 15)}${t('About {n} min', {n: Math.max(1, Math.round(due * 0.35))})}</span>`
+        : html`<span>${icon('calendar', 15)}${next}</span>`}
+      ${answers ? html`<span>${icon('check', 16)}${nt(answers, 'answer', 'answers')} today</span>` : ''}
+    </div>
+    <div class="review-actions">
+      ${due ? html`<button class="btn primary" data-act="study" data-deck="">${icon('play', 15)}Study all</button>` : ''}
+      ${due > 5 ? html`<button class="btn" data-act="study" data-limit="5" data-deck="" title="Review the first five cards due">${icon('zap', 16)}Study 5</button>` : ''}
+      <button class="btn ${due ? '' : 'primary'}" data-act="quiz-start">${icon('target', 17)}${t('Test yourself')}</button>
+    </div>
+  </section>${quizActivity()}`;
+}
+
 function decksHome() {
-  const due = dueCount(), reviewedToday = state.reviewLog[todayStr()] || 0;
+  const byDeck = groupBy(state.cards, c => c.deckId), allowance = newLeftToday();
+  const decks = state.decks.map(d => {
+    const st = deckStats(byDeck.get(d.id) || []);
+    return { d, st, n: st.due + Math.min(st.fresh, allowance) };
+  }).sort((a, b) => b.n - a.n || b.st.due - a.st.due);
   return html`
   <div class="page-head">
-    <div><h1 class="h1">${t('Flashcards')}</h1>${state.decks.length ? html`<div class="sub">${t('Review due cards or take a quiz from a deck.')}</div>` : ''}</div>
-    ${state.decks.length ? html`<div class="row wrap"><button class="btn" data-act="import-cards">${icon('upload', 16)}${t('Paste a list')}</button><button class="btn primary" data-act="new-deck">${icon('plus', 16)}${t('New deck')}</button></div>` : ''}
+    <div><h1 class="h1">${t('Flashcards')}</h1>${decks.length ? html`<div class="sub">Study to schedule your next review, or take a quiz to check your recall.</div>` : ''}</div>
+    ${decks.length ? html`<div class="row wrap"><button class="btn" data-act="import-cards">${icon('upload', 16)}${t('Paste a list')}</button><button class="btn primary" data-act="new-deck">${icon('plus', 16)}${t('New deck')}</button></div>` : ''}
   </div>
-  ${state.decks.length ? html`
-  ${state.cards.length ? html`<section class="card pad review-hero">
-      ${ring(due ? reviewedToday / (reviewedToday + due) : 1, 84, 8, 'url(#orbitGrad)', html`<div><div class="big-num" style="font-size:24px">${due}</div><div class="tiny faint">${t('to review')}</div></div>`)}
-      <div class="grow"><h2 class="h2">${due ? t('Today’s review') : t('All caught up')}</h2>
-      <div class="review-info small muted">${due ? html`<span>${icon('clock', 14)}${t('About {n} min', {n: Math.max(1, Math.round(due * 0.35))})}</span>` : ''}
-        <span>${icon('tasks', 14)}${t('{r} reviewed today', {r: reviewedToday})}</span>
-      </div></div>
-      <div class="review-actions">
-        <button class="btn ${due ? '' : 'primary'} lg" data-act="quiz-start">${icon('target', 17)}${t('Test yourself')}</button>
-        ${due ? html`<button class="btn primary lg" data-act="study" data-deck="">${icon('play', 15)}${t('Study now')}</button>` : ''}
-      </div>
-      ${quizActivity()}
-  </section>` : ''}
-  <h2 class="h2 decks-heading">${t('Your decks')} <span class="num muted">${state.decks.length}</span></h2>
-  <div class="deck-grid">${state.decks.map(d => {
-    const cs = deckCards(d.id), st = deckStats(cs), n = dueCount(d.id);
-    return html`<a class="card pad click deck" href="#/cards/${d.id}" data-key="deck-${d.id}" style="--c:${subjColor(d.subjectId)}">
+  ${decks.length ? html`
+  ${state.cards.length ? reviewHero() : ''}
+  <div class="row decks-heading"><h2 class="h2 grow">${t('Your decks')} <span class="num muted">${decks.length}</span></h2>
+    ${decks.length > 1 && decks[0].n ? html`<small class="muted">Most to review first</small>` : ''}
+  </div>
+  <div class="deck-grid">${decks.map(({d, st, n}) => html`
+    <article class="card pad click deck" data-key="deck-${d.id}" style="--c:${subjColor(d.subjectId)}">
       <div class="row"><div class="deck-art">${subjGlyph(d.subjectId)}</div>
         <div class="grow small muted trunc">${subjName(d.subjectId) || t('General')}</div>
-        ${n ? html`<span class="chip accent">${n} ${t('to review')}</span>` : st.total ? html`<span class="chip ok">${icon('check', 12)}${t('Caught up')}</span>` : ''}
+        <span class="small muted">${nt(st.total, 'card', 'cards')}</span>
       </div>
-      <div class="deck-name"><h3 class="h2" title="${d.name}">${d.name}</h3><span class="small muted">${nt(st.total, 'card', 'cards')}</span></div>
-      ${st.total ? html`${masteryBar(st)}${masteryLegend(st)}` : html`<div class="row muted small">${icon('plus', 15)}${t('Open to add cards')}</div>`}
-    </a>`; })}</div>`
+      <div class="deck-name"><h3 class="h2"><a href="#/cards/${d.id}" title="${d.name}">${d.name}</a></h3></div>
+      ${st.total ? html`${masteryBar(st)}${masteryLegend(st)}` : ''}
+      <div class="row deck-foot">
+        <span class="small grow">${n ? n + ' to review' : st.total ? html`${icon('check', 15)}Caught up` : 'Empty deck'}</span>
+        ${n ? html`<button class="btn soft" data-act="study" data-deck="${d.id}" aria-label="Study ${d.name}">${icon('play', 13)}Study</button>`
+          : st.total ? html`<button class="btn soft" data-act="deck-practice" data-id="${d.id}" aria-label="Practise ${d.name}">${icon('cards', 15)}Practise</button>`
+          : html`<button class="btn soft" data-act="new-card" data-deck="${d.id}">${icon('plus', 15)}Add card</button>`}
+      </div>
+    </article>`)}</div>`
   : html`<div class="card learning-empty">${emptyState('cards', t('Create your first deck'), t('Add cards one by one or paste a list with one “term - definition” per line.'), html`<div class="row wrap"><button class="btn primary" data-act="new-deck">${icon('plus', 16)}${t('New deck')}</button><button class="btn" data-act="import-cards">${t('Paste a list')}</button></div>`)}</div>`}`;
 }
 
@@ -94,9 +139,10 @@ function deckPage(deck) {
       <span class="muted small" role="status">${t('{n} of {total} shown', { n: list.length, total: st.total })}</span>
     </div>
     ${masteryBar(st)}${masteryLegend(st, deck.id)}
-    ${st.total && !n && st.fresh ? html`<div class="row small muted" style="margin-top:12px"><span class="grow">${t('Today’s new-card allowance is used up. Want more?')}</span><button class="btn sm soft" data-act="study-ahead" data-deck="${deck.id}">${t('Study 10 more new cards')}</button></div>` : ''}
+    ${st.total && !n && st.fresh ? html`<div class="row wrap small muted stage-tip"><span class="grow">${state.settings.newPerDay ? 'You’ve reached today’s new card limit.' : 'New cards are paused in Settings.'}</span><button class="btn sm soft" data-act="study-ahead" data-deck="${deck.id}">${'Study ' + nt(Math.min(10, st.fresh), 'new card', 'new cards')}</button></div>` : ''}
     ${quizActivity(deck.id)}
   </section>
+  <p class="small muted practice-hint">Practice and quizzes use the cards shown. Your review dates stay the same.</p>
   <div class="practice-tools">
     <div class="quick">${icon('search', 16)}<input type="search" value="${query}" aria-label="Search cards in this deck" placeholder="${t('Search cards…')}" data-input="cards-q" data-key="search-${deck.id}"></div>
     <button class="btn soft" data-act="deck-practice" data-id="${deck.id}" ${list.length ? '' : raw('disabled')}> ${icon('cards', 16)}${list.length ? 'Practise ' + nt(Math.min(5,list.length), 'card', 'cards') : 'Practise cards'}</button>
@@ -108,8 +154,9 @@ function deckPage(deck) {
 }
 
 /* A practice round uses a snapshot of the visible cards and keeps its answers in the dialog. */
-function openCardPractice(deck) {
-  const pool = shuffle(matchingDeckCards(deckCards(deck.id), activeCardQuery(deck.id), activeCardFilter(deck.id))).map(({ front, back }) => ({ front, back }));
+function openCardPractice(deck, cards) {
+  const visible = cards || matchingDeckCards(deckCards(deck.id), activeCardQuery(deck.id), activeCardFilter(deck.id));
+  const pool = shuffle(visible).map(({ front, back }) => ({ front, back }));
   if (!pool.length) { toast(t('No matching cards to practise.')); return; }
   let round = pool.splice(0, 5), index = 0, revealed = false, missed = [];
   openModal({
@@ -133,7 +180,8 @@ function openCardPractice(deck) {
           const recalled = round.length - missed.length;
           body.innerHTML = html`<div class="practice-result"><span>${deck.name}</span>
             <h3 tabindex="-1">${recalled} of ${round.length} recalled</h3>
-            <p>Practice rounds keep your scheduled review dates intact.</p></div>
+            <progress class="practice-meter" value="${recalled}" max="${round.length}" aria-label="Cards recalled"></progress>
+            <p>${missed.length ? 'Retry the cards you missed while they’re fresh.' : 'You recalled every card this round.'} Review dates are unchanged.</p></div>
             ${missed.length ? html`<section class="practice-misses"><h4>Missed this round</h4>
               <ul>${missed.map(c => html`<li>${c.front}</li>`)}</ul></section>` : ''}`;
           foot.innerHTML = html`<button type="button" class="btn ghost" data-close>Done</button>
@@ -171,42 +219,74 @@ function openCardPractice(deck) {
 }
 ACT['deck-practice'] = el => {
   const deck = byId(state.decks, el.dataset.id);
-  if (deck) openCardPractice(deck);
+  if (deck) openCardPractice(deck, route.arg === deck.id ? null : deckCards(deck.id));
 };
+
+function sessionResult(st) {
+  const duration = (st.end || Date.now()) - st.t0, due = dueCount();
+  const inDeck = st.deckId ? dueCount(st.deckId) : 0;
+  const nextDeck = inDeck ? st.deckId : '', batch = Math.min(5, inDeck || due);
+  const time = duration < MIN ? 'under a minute' : Math.round(duration / MIN) + ' min';
+  const again = st.difficult.size;
+  return html`<div class="study" role="dialog" aria-modal="true" aria-label="Session complete">
+    <div class="study-done">
+      ${reviewIllustration()}
+      <div class="review-kicker">Session complete</div>
+      <h2 class="h1">${nt(st.done, 'card', 'cards')} reviewed</h2>
+      <p class="study-summary">${nt(st.n, 'answer', 'answers')} in ${time} · ${due ? due + (st.deckId && !nextDeck ? ' in other decks' : ' left today') : 'All caught up'}</p>
+      ${again ? html`<div class="study-revisit">
+        <strong>${nt(again, 'card', 'cards')} rated Again or Hard</strong>
+        <p>You can practise these now without changing their next review.</p>
+        <button class="btn" data-act="study-retry">${icon('repeat', 16)}Practise ${nt(Math.min(5, again), 'card', 'cards')}</button>
+      </div>` : ''}
+      <div class="study-complete-actions">
+        <button class="btn ${due ? '' : 'primary'} lg" data-act="study-exit">Done</button>
+        ${due ? html`<button class="btn primary lg" data-act="study" data-deck="${nextDeck}" data-limit="5">${icon('play', 15)}Next ${nt(batch, 'card', 'cards')}</button>` : ''}
+      </div>
+    </div></div>`;
+}
 
 function studyOverlay() {
   const st = ui.study;
-  const deck = byId(state.decks, st.deckId);
   const card = byId(state.cards, st.queue[0]);
   const total = st.done + st.queue.length;
-  if (st.finished || !card) {
-    const mins = Math.max(1, Math.round((Date.now() - st.t0) / MIN));
-    return html`<div class="study" role="dialog" aria-modal="true" aria-label="${t('Session complete')}">
-      <div class="study-done">
-        ${ring(1, 120, 10, 'url(#orbitGrad)', html`<span style="color:var(--accent)">${icon('check', 44)}</span>`)}
-        <h2 class="h1">${t('Session complete')}</h2>
-        <p class="muted">${t('{n} reviewed in {m} min.', { n: nt(st.done, 'card', 'cards'), m: mins })} ${st.again ? t('{n} needed another look — they will come back sooner.', { n: st.again }) : t('Not a single miss.')}</p>
-        <button class="btn primary lg" data-act="study-exit">${t('Done')}</button>
-      </div></div>`;
-  }
-  const sub = subjectOf((byId(state.decks, card.deckId) || {}).subjectId);
-  const grades = [[0, 'Again', 'again'], [1, 'Hard', 'hard'], [2, 'Good', 'good'], [3, 'Easy', 'easy']];
-  return html`<div class="study" role="dialog" aria-modal="true" aria-label="${t('Flashcard review')}">
+  if (st.finished || !card) return sessionResult(st);
+  const deck = byId(state.decks, card.deckId);
+  const sub = subjectOf(deck?.subjectId);
+  const grades = ['Again', 'Hard', 'Good', 'Easy'];
+  return html`<div class="study" role="dialog" aria-modal="true" aria-label="Flashcard review">
     <div class="study-top">
-      <button class="btn ghost icon" data-act="study-exit" aria-label="${t('Close')}">${icon('x', 18)}</button>
-      <div class="bar grow"><i style="width:${total ? Math.round(st.done / total * 100) : 0}%"></i></div>
-      <span class="small num muted">${st.done}/${total}</span>
+      <button class="btn ghost icon" data-act="study-exit" aria-label="Close" title="Close review (Esc)">${icon('x', 18)}</button>
+      <div class="bar grow" role="progressbar" aria-label="Cards completed" aria-valuenow="${st.done}" aria-valuemin="0" aria-valuemax="${total}"><i style="width:${Math.round(st.done / total * 100)}%"></i></div>
+      <span class="small num">${st.done} / ${total} done</span>
     </div>
     <div class="study-stage">
-      <div class="study-caption small muted">${icon('cards', 16)}<span class="trunc">${deck ? deck.name : (byId(state.decks, card.deckId) || {}).name || ''}</span>${card.state === 'new' ? html`<span class="chip accent">${t('New')}</span>` : ''}</div>
+      <div class="study-caption small">${icon('cards', 16)}<span class="trunc">${deck?.name || ''}</span>
+        ${st.seen.has(card.id) ? html`<span class="study-label">Repeat</span>` :
+          card.state === 'new' ? html`<span class="study-label">New</span>` : ''}
+      </div>
       <div class="fc ${st.flipped ? 'flipped' : ''}" data-key="fc-${card.id}-${st.n}" data-act="study-flip" style="--c:${sub ? sub.color : 'var(--accent)'}">
         <div class="fc-inner">
-          <div class="fc-face fc-front" tabindex="-1" ${st.flipped ? raw('inert') : ''}><div class="fc-text">${card.front}</div></div>
-          <div class="fc-face fc-back" tabindex="-1" ${st.flipped ? '' : raw('inert')}><div class="fc-q">${card.front}</div><div class="fc-text">${card.back}</div></div>
+          <div class="fc-face fc-front" tabindex="-1" ${st.flipped ? raw('inert') : ''}>
+            <span class="fc-side">Question</span>
+            <div class="fc-text">${card.front}</div>
+          </div>
+          <div class="fc-face fc-back" tabindex="-1" ${st.flipped ? '' : raw('inert')}>
+            <div class="fc-q" title="${card.front}">${card.front}</div>
+            <span class="fc-side">Answer</span><div class="fc-text">${card.back}</div>
+          </div>
         </div>
       </div>
-      ${st.flipped ? html`<div class="grade-row" data-key="grade-row">${grades.map(([g, l, cls]) => html`<button class="gradebtn ${cls}" data-act="study-grade" data-g="${g}"><b>${t(l)}</b><span class="num">${srsLabel(card, g)}</span><kbd class="hide-m">${g + 1}</kbd></button>`)}</div>`
-        : html`<div class="grade-row" data-key="show-row"><button class="btn primary lg" style="grid-column:1/-1" data-act="study-flip">${t('Show answer')} <kbd class="hide-m">Space</kbd></button></div>`}
+      <div class="study-instruction">${st.flipped ? 'How well did you recall it?' : 'Try to answer from memory.'}</div>
+      ${st.flipped ? html`<div class="grade-row" data-key="grade-row">${grades.map((label, g) => {
+        // Learning steps re-enter this round. Their time interval matters if the student leaves early.
+        const repeat = srsOutcome(card, g).state === 'learn', interval = srsLabel(card, g);
+        return html`<button class="gradebtn ${label.toLowerCase()}" data-act="study-grade" data-g="${g}"
+            title="${repeat ? 'Returns this round, or in ' + interval + ' if you leave' : 'Review in ' + interval}">
+          <b>${label}</b><span class="num">${repeat ? 'This round' : interval}</span><kbd class="hide-m">${g + 1}</kbd>
+        </button>`;
+      })}</div>`
+        : html`<div class="grade-row" data-key="show-row"><button class="btn primary lg" data-act="study-flip">Show answer <kbd class="hide-m">Space</kbd></button></div>`}
     </div>
   </div>`;
 }
@@ -219,18 +299,21 @@ VIEWS.cards = {
   },
   after() {
     if (!ui.study || modalStack.length || document.activeElement?.closest('.study button')) return;
-    $('.study .fc-face:not([inert]), .study-done button')?.focus({ preventScroll: true });
+    $('.study .fc-face:not([inert]), .study-done [data-act="study-exit"]')?.focus({ preventScroll: true });
   },
 };
 
-function startStudy(deckId, extraNew = 0) {
+function startStudy(deckId, extraNew = 0, limit = 0) {
   let q = studyQueue(deckId);
   if (extraNew) {
     const pool = (deckId ? deckCards(deckId) : state.cards).filter(c => c.state === 'new' && !q.includes(c.id)).slice(0, extraNew).map(c => c.id);
     q = [...q, ...pool];
   }
   if (!q.length) { toast(t('Nothing due right now.')); return; }
-  ui.study = { deckId, queue: q, flipped: false, done: 0, again: 0, n: 0, t0: Date.now(), finished: false };
+  if (limit) q = q.slice(0, limit);
+  const origin = ui.study?.origin || document.activeElement;
+  ui.study = { deckId, queue: q, flipped: false, done: 0, seen: new Set(), difficult: new Set(),
+    n: 0, t0: Date.now(), finished: false, origin };
   if (route.view !== 'cards') go('cards' + (deckId ? '/' + deckId : '')); else requestRender();
 }
 function studyAnswer(grade) {
@@ -243,14 +326,17 @@ function studyAnswer(grade) {
     if (wasNew) s.newLog[day] = (s.newLog[day] || 0) + 1;
   }, { noUndo: true });
   st.queue.shift();
-  if (next.state === 'learn') { st.queue.splice(Math.min(st.queue.length, grade === 0 ? 3 : 7), 0, id); if (grade === 0) st.again++; }
+  st.seen.add(id);
+  if (grade < 2) st.difficult.add(id);
+  if (next.state === 'learn') st.queue.splice(Math.min(st.queue.length, grade === 0 ? 3 : 7), 0, id);
   else st.done++;
   st.flipped = false; st.n++;
-  if (!st.queue.length) { st.finished = true; Sound.chime(); }
+  if (!st.queue.length) { st.finished = true; st.end = Date.now(); Sound.chime(); }
   requestRender();
 }
 function studyKey(e) {
   const st = ui.study; if (!st) return false;
+  if (e.repeat && /^(Enter| |[1-4])$/.test(e.key)) return true;
   if (e.key === 'Tab') {
     const buttons = $$('.study button'), i = buttons.indexOf(e.target);
     if (!buttons.length) return false;
@@ -264,13 +350,25 @@ function studyKey(e) {
   if (st.flipped && /^[1-4]$/.test(e.key)) { studyAnswer(+e.key - 1); return true; }
   return false;
 }
-ACT.study = el => startStudy(el.dataset.deck || '');
+ACT.study = el => startStudy(el.dataset.deck || '', 0, +el.dataset.limit || 0);
+ACT['study-retry'] = () => {
+  const st = ui.study;
+  if (!st?.finished) return;
+  const cards = state.cards.filter(c => st.difficult.has(c.id));
+  ACT['study-exit']();
+  queueMicrotask(() => openCardPractice({ name: 'Rated Again or Hard' }, cards));
+};
 ACT['study-ahead'] = el => startStudy(el.dataset.deck || '', 10);
 ACT['study-flip'] = () => setUI(u => { if (u.study) u.study.flipped = !u.study.flipped; });
 ACT['study-grade'] = el => studyAnswer(+el.dataset.g);
 ACT['study-exit'] = () => {
+  const origin = ui.study?.origin;
   setUI(u => { u.study = null; });
-  queueMicrotask(() => $('main [data-act="study"]:enabled, main [data-act="deck-practice"]:enabled, main [data-act="new-deck"]')?.focus({ preventScroll: true }));
+  queueMicrotask(() => {
+    const targets = 'main [data-act="study"]:enabled, main [data-act="deck-practice"]:enabled, main [data-act="quiz-start"]:enabled';
+    const target = origin?.isConnected && origin.matches(targets) ? origin : $(targets);
+    target?.focus({ preventScroll: true });
+  });
 };
 ACT['filter-cards'] = el => setUI(u => {
   const { deck, level } = el.dataset;

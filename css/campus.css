@@ -1,7 +1,7 @@
 /* School bag, class materials and preparations. */
 .bag-layout { display:grid; grid-template-columns:minmax(0,1.38fr) minmax(320px,1fr); gap:22px; align-items:start; }
 .bag-main, .bag-side { min-width:0; gap:18px; }
-.bag-date-bar, .pack-meter, .bag-lesson, .pack-row, .pack-row [role=checkbox], .pack-row small, .bag-preview, .material-link, .material-link a, .link-filters {
+.bag-date-bar, .pack-meter, .bag-lesson, .pack-row, .pack-row [role=checkbox], .pack-row small, .material-link, .material-link a, .link-filters {
   display:flex; align-items:center; gap:10px; text-align:left;
 }
 .bag-date-bar { gap:7px; margin:0 0 18px; flex-wrap:wrap; }
@@ -9,11 +9,15 @@
 .bag-date-bar .btn.ghost { color:var(--accent-text); }
 .pack-hero {
   position:relative; isolation:isolate; display:flex; align-items:center; color:#fff; min-height:188px; padding:28px;
-  background:radial-gradient(ellipse at 90% 90%,#9c8ce4,transparent 52%),linear-gradient(125deg,#202350,#474099 62%,#6a60ba); border-radius:21px; overflow:hidden;
+  background:#062e32; border-radius:21px; overflow:hidden;
 }
-.pack-hero::before { content:""; position:absolute; inset:-65% -6% -48% 56%; border:1px solid #fff2; border-radius:50%; transform:rotate(38deg); z-index:-1; box-shadow:0 0 0 36px #fff1, 0 0 0 76px #fff1; }
-.pack-hero > div { width:63%; }
-.pack-hero img { position:absolute; right:0; width:42%; height:98%; object-fit:contain; z-index:-1; }
+.shell:not([data-backdrop=quiet]) .pack-hero {
+  background:linear-gradient(90deg,#062f34 0%,#062f34b8 43%,transparent 70%),url('../icons/satchel.webp') right center / cover no-repeat;
+  box-shadow:0 9px 22px -14px #072f4a99;
+}
+.pack-hero > div { width:60%; }
+.packing-filter { display:inline-flex; align-items:center; gap:7px; margin-bottom:14px; color:var(--text-2); padding:8px 12px; font-weight:600; font-size:13px; border-radius:10px; background:var(--surface-2); border:1px solid var(--line); }
+.packing-filter:is([aria-pressed=true],:hover) { color:var(--accent-text); background:var(--wash); border-color:var(--accent); }
 .pack-hero h2 { line-height:1.13; margin:8px 0 18px; font-size:clamp(23px,2.25vw,35px); letter-spacing:-.04em; text-wrap:balance; }
 .bag-day-label, .pack-meter { font-size:13px; font-weight:550; color:#edeaff; }
 .pack-meter { gap:9px; flex-wrap:wrap; }
@@ -24,7 +28,7 @@
 .pack-meter progress::-moz-progress-bar { background:#77e7cb; }
 .pack-row { min-height:65px; border-top:1px solid var(--line); }
 .pack-row [role=checkbox] { min-height:60px; flex:1; min-width:0; gap:14px; padding-block:10px; }
-.pack-row b, .bag-preview b { display:block; font-weight:650; font-size:15px; letter-spacing:-.012em; overflow-wrap:anywhere; color:var(--text); }
+.pack-row b { display:block; font-weight:650; font-size:15px; letter-spacing:-.012em; overflow-wrap:anywhere; color:var(--text); }
 .pack-row small { gap:8px; margin-top:4px; font-size:12px; color:var(--text-3); flex-wrap:wrap; }
 .pack-row i { width:22px; height:22px; flex:none; border:1.7px solid var(--text-3); border-radius:7px; color:transparent; display:grid; place-items:center; transition:background .2s; }
 .pack-row [aria-checked=true] i { background:var(--action-fill); color:var(--action-ink); border-color:transparent; }
@@ -36,12 +40,6 @@
 .bag-lesson .subject-label { max-width:100%; }
 .bag-lesson small { max-width:36%; font-size:12px; }
 .bag-lesson:hover, .material-link a:hover { background:var(--surface-2); }
-.bag-preview { display:flex; width:100%; min-height:84px; padding:4px 17px 4px 6px; border-radius:17px; background:linear-gradient(128deg, var(--wash), color-mix(in srgb, var(--accent-2) 11%, var(--surface))); color:var(--text-2); font-size:13px; }
-.bag-preview b { margin-bottom:5px; }
-.bag-preview b span { font-weight:550; color:var(--text-2); }
-.bag-preview > .ic { color:var(--accent-text); }
-.bag-preview img { object-fit:contain; transition:transform .25s var(--ease); }
-.bag-preview:hover img { transform:rotate(-6deg) translateY(-3px); }
 .links-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(315px,100%),1fr)); gap:12px; }
 .link-filters { margin-bottom:20px; }
 .link-filters .select { width:35%; }

@@ -26,6 +26,13 @@ function subjectNextClass(id) {
 function subjectsHome() {
   const search = ui.subjectQuery || '';
   const subjects = state.subjects.filter(s=>searchText([s.name,s.shortName,s.teacher,s.room].join(' ')).includes(searchText(search.trim())));
+  // A deadline takes priority over a more distant exam on a subject card.
+  const dueBySubject = new Map();
+  for (const task of openTasks()) {
+    if (task.due && (!dueBySubject.has(task.subjectId) || task.due < dueBySubject.get(task.subjectId).due)) {
+      dueBySubject.set(task.subjectId,task);
+    }
+  }
   const pinned = subjects.filter(s=>s.favorite);
   const ordered = [...pinned,...subjects.filter(s=>!s.favorite)];
   return html`
@@ -39,14 +46,16 @@ function subjectsHome() {
   </div>
   ${!ordered.length ? html`<button class="btn" data-act="clear-subject-query">Clear search</button>` : ''}
   <div class="subject-grid">${ordered.map(s => {
-    const st = subjectStats(s.id);
+    const st = subjectStats(s.id), due = dueBySubject.get(s.id);
     return html`<a class="card pad click subject" href="#/subjects/${s.id}" data-key="sub-${s.id}" style="--c:${s.color}">
       ${s.favorite ? html`<div class="favorite-tag">${icon('pin',14)}Pinned</div>` : ''}
       <div class="row subject-heading">${subjGlyph(s.id, 'lg')}<div class="grow"><div class="h2 trunc" title="${s.name}">${s.name}</div><div class="small muted trunc">${[s.teacher, s.room && t('Room {r}', { r: s.room })].filter(Boolean).join(' · ') || nt(st.lessons, 'class a week', 'classes a week')}</div></div>
       ${st.avg != null ? html`<div class="subject-average"><b class="num">${fmtGrade(st.avg)}</b><span class="tiny muted">${t('Average')}</span></div>` : ''}</div>
       <div class="statline"><div><b class="num">${st.open}</b><span>${tn(st.open, 'Open task', 'Open tasks')}</span></div><div><b class="num">${fmtDur(st.week)}</b><span>${t('This week')}</span></div><div><b class="num">${st.cards}</b><span>${tn(st.cards, 'Card', 'Cards')}</span></div></div>
       <div class="subject-next small">
-        ${st.exam ? html`${icon('exam', 16)}<span class="trunc" title="${st.exam.title}">${st.exam.title}</span><b>${daysAway(diffDays(st.exam.date, todayStr()))}</b>` :
+        ${due && due.due <= addDays(todayStr(), 2) && (!st.exam || due.due < st.exam.date)
+          ? html`${icon('tasks',16)}<span class="trunc" title="${due.title}">${due.title}</span><b>${due.due < todayStr() ? 'Overdue' : 'Due '+relDay(due.due).toLowerCase()}</b>`
+          : st.exam ? html`${icon('exam', 16)}<span class="trunc" title="${st.exam.title}">${st.exam.title}</span><b>${daysAway(diffDays(st.exam.date, todayStr()))}</b>` :
            html`${icon('calendar', 15)}<span class="trunc">${subjectNextClass(s.id) || t('No class scheduled')}</span>`}
         ${icon('arrow', 16, 'subject-arrow')}
       </div>

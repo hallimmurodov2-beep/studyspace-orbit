@@ -14,6 +14,140 @@ function nextTaskBookings(today = todayStr(), now = nowMin()) {
   }
   return byTask;
 }
+
+/* Find one block for one task. A suggestion never changes a deadline, preferred
+   day, or another booking. The editor asks for confirmation before writing. */
+function taskTimeOptions(task, today = todayStr(), now = nowMin()) {
+  if (!task || !isOpen(task) || nextTaskBookings(today, now).has(task.id)) return null;
+  const {focusMin, planningLimit} = state.settings;
+  const logged = taskLogged(task.id);
+  const minutes = Math.max(0, task.est - logged) || focusMin;
+  const planned = isYmd(task.planned) && task.planned >= today ? task.planned : '';
+  const from = planned || today;
+  let through = planned || addDays(today, 6);
+  // Missed work can still be picked up today. Keep linked revision before
+  // the exam. Without a start time, the last safe date is the day before.
+  if (task.due && task.due < through) through = task.due < today ? today : task.due;
+  const exam = task.examId && byId(state.exams, task.examId);
+  if (exam?.date) {
+    const last = isTime(exam.time) ? exam.date : addDays(exam.date, -1);
+    if (last < through) through = last;
+  }
+  const running = state.timer.status === 'running' && !state.timer.flow ? Math.ceil(Timer.remaining() / MIN) : 0;
+  const slots = [], alternatives = [];
+  for (let date = from; date <= through; date = addDays(date, 1)) {
+    const events = eventsOn(date);
+    const capacity = planningLimit ? planningLimit - sum(events, e => toMin(e.end) - toMin(e.start)) : Infinity;
+    // Treat timed exams as 45-minute bookings, as in Calendar export.
+    const exams = state.exams.filter(e => e.date === date && isTime(e.time))
+      .map(e => ({date, start:e.time, end:fromMin(toMin(e.time) + 45)}));
+    const busy = busyOn(date, events.concat(exams));
+    const earliest = date === today ? Math.ceil((now + Math.max(10, running + 5)) / 15) * 15 : 0;
+    const cutoff = exam?.date === date && isTime(exam.time) ? toMin(exam.time) - 5 : 1439;
+    const minimum = Math.min(minutes, 10);
+    for (const [start, end] of freeOn(date, busy, minimum, earliest)) {
+      const stop = Math.min(end, cutoff);
+      const duration = Math.min(minutes, capacity, stop - start);
+      if (duration < minimum) continue;
+      const option = a => ({date, start:fromMin(a), end:fromMin(a + duration), duration});
+      slots.push(option(start));
+      // On a busy day there may be only one free stretch. Give the student
+      // a choice of starts without flooding the list with adjacent times.
+      const last = stop - duration;
+      const middle = Math.round((start + last) / 30) * 15;
+      if (middle - start >= 30 && last - middle >= 30) alternatives.push(option(middle));
+      if (last - start >= 15) alternatives.push(option(last));
+    }
+  }
+  const choices = [];
+  const longest = (a,b) => b.duration - a.duration;
+  // Stable sort favours distinct gaps over alternate starts of the same length.
+  for (const slot of slots.concat(alternatives).sort(longest)) {
+    if (!choices.some(c => c.date === slot.date && c.start === slot.start)) choices.push(slot);
+    if (choices.length === 3) break;
+  }
+  choices.sort((a,b) => longest(a,b) || a.date.localeCompare(b.date) || a.start.localeCompare(b.start));
+  return {from, through, logged, minutes, choices};
+}
+
+function taskGapButton(task, drawer = false) {
+  const plan = taskTimeOptions(task);
+  if (!plan) return '';
+  const slot = plan.choices[0];
+  const duration = fmtDur(plan.minutes);
+  const need = task.est > plan.logged ? duration + ' left' : duration + ' session';
+  const when = slot ? relDay(slot.date) + ' · ' + slot.start + '–' + slot.end : 'Check your study hours';
+  const fit = !slot ? '' : slot.duration < plan.minutes ? ' · Partial' : ' · Free';
+  return html`<button type="button" class="task-gap" data-key="find-${task.id}" data-act="find-time" data-id="${task.id}" aria-haspopup="dialog">
+    <span class="task-gap-icon">${icon('clock',18)}</span>
+    <span class="task-gap-info"><strong class="trunc">${drawer ? when : task.title}</strong>
+      <small>${drawer ? need : when}${fit}</small></span>
+    <span class="task-gap-link">Find time${icon('right',15)}</span>
+  </button>`;
+}
+
+function findTimeButton(tasks, bookings = nextTaskBookings()) {
+  const today = todayStr();
+  const task = tasks.filter(x => isOpen(x) && !bookings.has(x.id) && !(x.planned > today))
+    .sort((a,b) => taskScore(b) - taskScore(a))[0];
+  return task ? taskGapButton(task) : '';
+}
+
+function openTaskTimes(id) {
+  const task = byId(state.tasks, id);
+  const plan = taskTimeOptions(task);
+  if (!plan) { requestRender(); toast('This task is already booked or no longer open.'); return; }
+  const {from, through, minutes, logged, choices} = plan;
+  const snapshot = JSON.stringify(task);
+  const need = task.est > logged ? fmtDur(minutes) + ' remaining' : fmtDur(minutes) + (task.est ? ' extra study' : ' focus session');
+  const day = date => date === todayStr() ? 'today' : date === addDays(todayStr(), 1) ? 'tomorrow' : fmtDate(date);
+  const when = task.due ? (isOverdue(task) ? 'Overdue' : 'Due ' + day(task.due)) : '';
+  const range = from === through ? day(from) : fmtDate(from) + '–' + fmtDate(through);
+  const message = from > through ? 'No study time remains before the deadline or exam on your chosen day.'
+    : 'No opening fits your study hours and booking limit for ' + range + '.';
+  // Recheck the task and calendar, including new logs, new bookings and
+  // elapsed time, for both a suggested block and the manual fallback.
+  function current(slot) {
+    const live = byId(state.tasks, id), updated = taskTimeOptions(live);
+    if (!updated || JSON.stringify(live) !== snapshot || logged !== updated.logged || minutes !== updated.minutes ||
+      (slot && !updated.choices.some(c => c.date === slot.date && c.start === slot.start && c.end === slot.end))) {
+      requestRender();
+      toast('Your task or schedule changed. Check the latest openings.');
+      return false;
+    }
+    return true;
+  }
+  openModal({
+    title:'Find time', cls:'task-times',
+    body: html`<div class="task-times-heading"><strong>${task.title}</strong>
+        <span class="small muted">${need}${when ? ' · ' + when : ''}</span>
+      </div>
+      ${choices.length ? html`<fieldset><legend>Choose one study block</legend>
+        ${choices.map((slot,i) => html`<label>
+          <input type="radio" name="slot" value="${i}" ${i === 0 ? raw('checked') : ''}>
+          <span><strong>${diffDays(slot.date, todayStr()) < 2 ? relDay(slot.date) : fmtDate(slot.date,'wdlong')}</strong><small>${fmtDate(slot.date)}</small></span>
+          <span class="num"><strong>${slot.start}–${slot.end}</strong><small>${fmtDur(slot.duration)}${slot.duration < minutes ? ' · ' + fmtDur(minutes - slot.duration) + ' left' : ''}</small></span>
+        </label>`)}
+      </fieldset>` : html`<div class="task-times-empty">${icon('calendar',20)}<p>${message} Choose a time manually to see any conflicts.</p></div>`}`,
+    foot:html`<button type="button" class="btn ghost left" data-manual-slot>Choose manually</button>
+      ${choices.length ? html`<button class="btn primary">Add block</button>` : html`<button type="button" class="btn" data-close>Cancel</button>`}`,
+    onMount: (el, entry) => {
+      el.querySelector('[data-manual-slot]').onclick = () => {
+        closeModal(entry);
+        if (current()) openEventModal({taskId:id, title:task.title, subjectId:task.subjectId, date:from, minutes});
+      };
+    },
+    onSubmit: data => {
+      const slot = choices[data.slot];
+      if (!slot || !current(slot)) return;
+      const {date, start, end} = slot;
+      commit(s => s.events.push({id:uid(), taskId:id, title:task.title, subjectId:task.subjectId, date, start, end, done:false, auto:false}));
+      toastUndo('Study block added · ' + relDay(date) + ' at ' + start);
+    },
+  });
+}
+ACT['find-time'] = el => { finishTaskEdit(); openTaskTimes(el.dataset.id); };
+
 function taskDates(task, studyStart, bookings) {
   const event = isOpen(task) && bookings?.get(task.id);
   const planned = isOpen(task) && bookings && task.planned;
@@ -445,7 +579,7 @@ VIEWS.tasks = {
           <div class="parsed" id="inline-parsed" data-keep></div>
         </div>`}
         ${f === 'unscheduled' && list.length && !selection ? html`<p class="small muted work-empty-hint">${icon('calendar',16)}Choose a work day for tasks with no upcoming plan or study block.</p>` : ''}
-        ${selection ? taskSelectionBar(selectable, selection) : ''}
+        ${selection ? taskSelectionBar(selectable, selection) : !board ? findTimeButton(selectable, bookings) : ''}
         ${f === 'unscheduled' && !list.length ? html`<div class="card">${emptyState('calendar', 'All planned', 'Every open task has a work day or a study block.', html`<button class="btn sm" data-act="task-filter" data-f="all">All open tasks</button>`)}</div>`
           : board ? taskBoard(list, studyBlocks, bookings, selection) : groups.length ? groups.map(g => taskSection(g, { studyBlocks, bookings, selection, noProject: !!project, noSubject: !!subject || ui.tasks.group === 'subject' }))
           : completed.length ? '' : html`<div class="card">${emptyState(f === 'done' ? 'check' : 'tasks', f === 'overdue' ? t('Nothing overdue') : f === 'done' ? t('Nothing completed yet') : t('No tasks here'), f === 'overdue' ? t('You are on top of everything.') : f === 'done' ? t('Finished tasks will collect here.') : t('Type a task above — dates, durations and priority are understood automatically.'))}</div>`}
@@ -507,6 +641,7 @@ function taskDrawer(task) {
       <div class="row wrap drawer-presets" role="group" aria-label="${t('Due date')}">
         ${[[t('Today'), today], [t('Tomorrow'), addDays(today, 1)], ...(nextLessonDate(task.subjectId) ? [[t('Next class'), nextLessonDate(task.subjectId)]] : []), [t('Next week'), addDays(weekStart(today), 7)], [t('No date'), '']].map(([l, v]) => html`<button class="chip ${task.due === v ? 'on' : ''}" data-act="task-set" aria-pressed="${String(task.due === v)}" data-f="due" data-v="${v}">${l}</button>`)}
       </div>
+      ${isOpen(task) ? taskGapButton(task, true) : ''}
       <label class="field"><span>${t('Notes & instructions')}</span><textarea class="input drawer-notes" rows="2" data-change="task-field" data-f="notes" placeholder="${t('Details, links, page numbers…')}">${task.notes}</textarea></label>
       ${isOpen(task) ? html`<button class="source-note" data-act="edit-queue" data-id="${task.id}">
         ${icon('queue',17)}<span class="grow">${focusQueue().some(x=>x.taskId===task.id)?'Edit study queue':'Add to study queue'}</span>${icon('right',15)}

@@ -7,17 +7,17 @@ const PREVIEW = new URLSearchParams(location.search).has('preview');
 const SANDBOX = PREVIEW || /[?&]sandbox\b/.test(location.search);
 const STORE_KEY = PREVIEW ? 'studyspace.orbit.preview' : SANDBOX ? 'studyspace.orbit.sandbox' : 'studyspace.orbit.v1';
 const BACKUP_KEY = PREVIEW ? STORE_KEY + '.backups' : SANDBOX ? 'studyspace.orbit.sandbox.backups' : 'studyspace.orbit.backups';
-const APP_VERSION = '6.1';
+const APP_VERSION = '7.0';
 
 const PALETTE = ['#7b6cff', '#3d8bff', '#16b8c9', '#2fbf71', '#9ccc3c', '#f2b92f', '#ff8a3d', '#ff5d5d', '#ff5c9a', '#c264ff', '#8a94ab', '#b08968'];
-const ACCENTS = { lagoon:'#0a8c80', violet: '#7b6cff', blue: '#3d8bff', teal: '#14b8a6', green: '#2fbf71', orange: '#ff8a3d', pink: '#ff5c9a' };
+const ACCENTS = { cosmos:'#5253db', lagoon:'#0a8c80', violet: '#7b6cff', blue: '#3d8bff', teal: '#14b8a6', green: '#2fbf71', orange: '#ff8a3d', pink: '#ff5c9a' };
 
 function freshState() {
   return {
     v: 2, createdAt: Date.now(), updatedAt: Date.now(),
     profile: { name: '', school: '', grade: '', onboarded: false },
     settings: {
-      theme: 'auto', accent: 'lagoon',
+      theme: 'auto', accent: 'cosmos', stillSky: false,
       focusMin: 25, shortMin: 5, longMin: 15, longEvery: 4, autoBreak: true,
       dailyGoal: 90, windowStart: '15:00', windowEnd: '21:00',
       dayStart: 7, dayEnd: 23,
