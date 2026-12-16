@@ -112,21 +112,6 @@
   border-radius: 14px; padding: 9px 14px; font-size: 13px; margin: 8px 0 18px;
 }
 .sample-notice b { margin-right: 6px; }
-.onb-scene { background: #222651 url('../icons/study-desk.svg') 65% 50% / cover no-repeat; }
-.onb-logo { text-shadow: 0 1px 9px #19142d; }
-.onb-logo .planet { box-shadow: 0 3px 12px #19173855, inset 0 1px #fff9; }
-.onb-form .explore-sample { color: var(--accent-text); font-size: 14px; }
-@media (min-width:851px) {
-  .onb-frame:has(.onb-form) { width: min(1000px,100%); grid-template-columns: 44% minmax(0,1fr); }
-  .onb-scene { background-image: linear-gradient(#1e19498c,transparent 35%), url('../icons/study-desk.svg'); }
-  .onb-frame:not(:has(.onb-form)) .onb-scene { background-position: 69% 50%; }
-}
-@media (max-width:850px) {
-  .onb-scene { background: linear-gradient(90deg, #20224d 8%, #262958cd 41%, transparent 74%), url('../icons/study-desk.svg') right center / auto 150% no-repeat, #20224d; }
-  .onb-logo { font-size: 18px; gap: 8px; }
-  .onb-logo .planet { width: 32px; height: 32px; border-radius: 10px; }
-  .onb-logo .ic { width: 24px; }
-}
 @media (max-width:480px) {
   .sample-notice { margin: 0 0 16px; padding: 9px; }
   .sample-notice .grow span { display: block; font-size: 12px; }

@@ -15,7 +15,7 @@
   --rail-ink:#d2e0e9; --rail-muted:#9bb6c6; --rail-selected:color-mix(in srgb, var(--accent) 65%, #1a3647);
   background:radial-gradient(90% 35% at 5% 0,#24586a60, transparent),linear-gradient(174deg,#10283a,#102332 65%,#112b3c);
 }
-.side .planet, .onb-logo .planet { background:linear-gradient(145deg,#64dfc9,#139692 62%,#266c93); box-shadow:0 3px 14px #05233345, inset 0 1px 2px #fff8; }
+.side .planet { background:linear-gradient(145deg,#64dfc9,#139692 62%,#266c93); box-shadow:0 3px 14px #05233345, inset 0 1px 2px #fff8; }
 .side .avatar { background:#a9eadb; color:#163d45; }
 .side .nav-item .ic { color:#aac5d2; }
 .side .nav-item.active { background:linear-gradient(105deg, var(--rail-selected), color-mix(in srgb, var(--rail-selected) 68%, #163248)); }
@@ -103,9 +103,6 @@
 .evening-link small, .queue-label small { display:block; color:var(--text-2); margin-top:3px; font-size:13px; }
 .evening-link:hover, .source-note:hover, .queue-banner:hover { border-color:var(--accent); }
 .source-note { font-size:14px; font-weight:620; padding:10px 13px; border-radius:12px; }
-.onb-scene { background:#112c44 url('../icons/harbour.svg#day') 92% 50% / cover no-repeat; }
-.onb-frame:not(:has(.onb-form)) .onb-scene { background-position:92% 50%; }
-[data-theme=dark] .onb-scene { background-image:url('../icons/harbour.svg'); }
 .scene-options { grid-template-columns:repeat(2,minmax(0,1fr)); }
 [data-scene-choice=harbour] .scene-sample { background:#122f42 url('../icons/harbour.svg#day') right center / auto 100% no-repeat; }
 @container (max-width: 839px) {
@@ -166,9 +163,6 @@
   .jump-row .day-open .ic { color:var(--accent-text); }
   .jump-row button.day-open { font-size:0; gap:0; }
   .jump-row button.day-open::after { content:'My day'; font-size:11.5px; margin-top:6px; }
-  .onb-scene,[data-theme=dark] .onb-scene { background:linear-gradient(90deg,#102b44fa 8%,#14324bd9 40%,transparent 80%),url('../icons/harbour.svg#day') right 40%/auto 142% no-repeat,#102b44; }
-  .onb-frame:not(:has(.onb-form)) .onb-scene { background-position: right center; }
-  .onb-frame .onb-logo { color:white; }
 }
 @media(max-width:395px) {
   .jump-row button { font-size:10.7px; white-space:normal; }

@@ -76,7 +76,7 @@ function startOfflineShell() {
 function workspaceNotice() {
   if (PREVIEW) return html`<div class="sample-notice">
     ${icon('eye', 18)}<span class="grow"><b>Sample week</b> <span>Changes reset on reload.</span></span>
-    <a class="btn sm" href="./index.html">Exit preview ${icon('arrow',14)}</a>
+    <a class="btn sm" href="${new URLSearchParams(location.search).get('from')==='welcome'?'./index.html#/welcome':'./index.html'}">Exit preview ${icon('arrow',14)}</a>
   </div>`;
   if (!storageOK) return html`<div class="banner" role="alert"><div class="grow"><b>${t('Changes could not be saved on this device')}</b><div class="small muted">${t('Export a copy before you close this tab.')}</div></div>
     <button class="btn sm" data-act="export">${icon('download',15)}${t('Export backup')}</button></div>`;
@@ -148,7 +148,7 @@ function requestRender() { if (!_raf) { _raf = 1; queueMicrotask(render); } }
 function render() {
   _raf = 0;
   if (ui.dragging) return;
-  if (!state.profile.onboarded) { renderOnboarding(); return; }
+  if (!state.profile.onboarded || route.view==='welcome') { renderOnboarding(); return; }
   const v = VIEWS[route.view] || VIEWS.today;
   const oldDetail = $('.drawer, .classsheet');
   const previousFocus = document.activeElement;
@@ -272,7 +272,7 @@ function parseRoute() {
   const h = location.hash.replace(/^#\/?/, '');
   const [view, ...rest] = h.split('/');
   const arg = rest.join('/');
-  const next = { view: Object.hasOwn(VIEWS, view) ? view : 'today', arg: '' };
+  const next = { view: (view==='welcome' || Object.hasOwn(VIEWS, view)) ? view : 'today', arg: '' };
   const fromCalendar = view === 'calendar' && (arg === 'cooly' || arg.startsWith('cooly?'));
   pendingCalendarDraft = null;
   if (fromCalendar) {
@@ -304,6 +304,10 @@ function parseRoute() {
   }
   route = next;
   closeMenu();
+  if (changed && view==='welcome') {
+    closeAllModals();
+    $('#toasts').replaceChildren();
+  }
   if (detailChanged && !changed) window.scrollTo(0,0);
   if (changed) {
     finishTaskEdit();
@@ -725,7 +729,7 @@ document.addEventListener('keydown', e => {
     const sheet = $('.classsheet') || (innerWidth <= 760 && $('.drawer'));
     if (sheet) containTab(e, sheet);
   }
-  if (mod && e.key.toLowerCase() === 'k') { e.preventDefault(); if ($('.palette')) closeModal(); else openPalette(); return; }
+  if (mod && e.key.toLowerCase() === 'k' && state.profile.onboarded && route.view!=='welcome') { e.preventDefault(); if ($('.palette')) closeModal(); else openPalette(); return; }
   if (e.key === 'Escape') {
     if (_menuEl) { closeMenu(true); return; }
     if (modalStack.length) { closeModal(); return; }
@@ -735,7 +739,7 @@ document.addEventListener('keydown', e => {
     if (ui.classSheet) { setUI(u => { u.classSheet = null; }); return; }
     return;
   }
-  if (!state.profile.onboarded) return;
+  if (!state.profile.onboarded || route.view==='welcome') return;
   if (mod && e.key.toLowerCase() === 'z' && !typing && !e.shiftKey) { e.preventDefault(); if (undo()) toast(t('Undone')); return; }
   if (typing || mod || e.altKey || modalStack.length || _menuEl) return;
   if (ui.study) { if (studyKey(e)) e.preventDefault(); return; }
@@ -757,6 +761,7 @@ function reminderDue(now = new Date()) {
   return { day, open: sortTasks(state.tasks.filter(x => x.due === day && isOpen(x))) };
 }
 function checkReminder() {
+  if (route.view==='welcome') return;
   const r = reminderDue(); if (!r) return;
   commit(s => { s.meta.lastRemind = todayStr(); }, { noUndo: true });
   if (!r.open.length) return;                                                   // all done: no need to say anything

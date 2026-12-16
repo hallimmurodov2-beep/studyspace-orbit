@@ -7,7 +7,7 @@ const PREVIEW = new URLSearchParams(location.search).has('preview');
 const SANDBOX = PREVIEW || /[?&]sandbox\b/.test(location.search);
 const STORE_KEY = PREVIEW ? 'studyspace.orbit.preview' : SANDBOX ? 'studyspace.orbit.sandbox' : 'studyspace.orbit.v1';
 const BACKUP_KEY = PREVIEW ? STORE_KEY + '.backups' : SANDBOX ? 'studyspace.orbit.sandbox.backups' : 'studyspace.orbit.backups';
-const APP_VERSION = '6.0';
+const APP_VERSION = '6.1';
 
 const PALETTE = ['#7b6cff', '#3d8bff', '#16b8c9', '#2fbf71', '#9ccc3c', '#f2b92f', '#ff8a3d', '#ff5d5d', '#ff5c9a', '#c264ff', '#8a94ab', '#b08968'];
 const ACCENTS = { lagoon:'#0a8c80', violet: '#7b6cff', blue: '#3d8bff', teal: '#14b8a6', green: '#2fbf71', orange: '#ff8a3d', pink: '#ff5c9a' };

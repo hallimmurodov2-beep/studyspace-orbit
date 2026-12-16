@@ -8,6 +8,13 @@ Orbit saves your planner in your browser. If you connect your student account, t
 Open the site, then use your browser's "Add to Home Screen" / "Install" to keep it like an app. It works offline
 after the first visit.
 
+## Orbit 6.1
+
+- [Welcome to Orbit](https://hallimmurodov2-beep.github.io/studyspace-orbit/#/welcome) opens on an illustrated observatory at dusk. Choose light or dark mode, pause the sky, or use your device’s reduced motion setting.
+- New students can try a sample week before setup, skip the optional fields, connect another device or restore a backup. Setup keeps your entries through network and appearance changes.
+- [Open the interactive tour](https://hallimmurodov2-beep.github.io/studyspace-orbit/?preview&from=welcome#/welcome) to demonstrate a school day, Notebook and mock exams with sample data. Find this link in **Settings → Your data → Welcome tour**. Sample changes reset on reload.
+- A student with a saved planner can revisit the welcome screen without displaying their assignments. **Open my planner** returns to their workspace.
+
 ## Orbit 6.0
 
 - **My day** shows the time left in class, breaks and the next room. An exam with the same subject and start time takes priority for that lesson. Tap a lesson to record homework or open a dated class note.

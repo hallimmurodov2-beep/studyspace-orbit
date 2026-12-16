@@ -391,8 +391,12 @@ function settingsData() {
     ${backups.length ? backups.map(b => html`<div class="set-row"><div class="grow"><div class="h3">${relDay(b.day)}</div><div class="small muted">${fmtDate(b.day, 'long')} · ${Math.max(1, Math.round(b.data.length / 1024))} KB</div></div><button class="btn sm" data-act="restore-backup" data-day="${b.day}">${t('Restore')}</button></div>`) : html`<div class="small faint">${t('The first snapshot appears after your first day.')}</div>`}
   </section>
   <section class="card pad set">
-    <div class="eyebrow">${t('Start over')}</div>
+    <div class="eyebrow">Preview Orbit</div>
     ${setRow('Explore a sample week', 'Try Orbit in a separate tab. Your own planner stays untouched.', html`<a href="?preview#/today" class="btn" target="_blank" rel="noopener">Preview ${icon('arrow',15)}</a>`)}
+    ${setRow('Welcome tour', 'Share this tour to show Orbit with sample classes, notes and exams.', html`<a href="?preview&from=welcome#/welcome" class="btn" target="_blank" rel="noopener">Open tour ${icon('outbound',15)}</a>`)}
+  </section>
+  <section class="card pad set">
+    <div class="eyebrow">${t('Start over')}</div>
     ${setRow(t('Erase everything'), t('Deletes all data in this browser and starts fresh.'), html`<button class="btn danger" data-act="erase">${icon('trash', 15)}${t('Erase')}</button>`)}
   </section>
   <div class="tiny faint" style="text-align:center;margin-top:18px">Studyspace Orbit ${APP_VERSION} · ${t('made for students who would rather be done by dinner')} · <button data-act="shortcuts" style="text-decoration:underline">${t('Keyboard shortcuts')}</button></div>`;
@@ -470,6 +474,7 @@ ACT['restore-backup'] = el => {
 };
 ACT.erase = () => confirmModal(t('Erase everything?'), t('All tasks, grades, cards and history in this browser will be deleted. Export a backup first if you might want them back.'), t('Erase all data'), () => {
   forgetEdu();
+  resetOnboarding();
   rehearsalDrafts.clear(); saveMockDrafts(); examDraftTopics.clear(); classDrafts.clear();
   try {
     if (!PREVIEW) for (const key of Object.keys(sessionStorage)) {

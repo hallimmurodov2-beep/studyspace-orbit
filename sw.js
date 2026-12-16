@@ -1,12 +1,12 @@
 /* Studyspace Orbit — versioned offline app shell. */
-const CACHE = 'studyspace-orbit-v46';
+const CACHE = 'studyspace-orbit-v47';
 const ASSETS = [
   'index.html', 'manifest.webmanifest',
   'css/app.css', 'css/views.css', 'css/today-update.css', 'css/exams-update.css', 'css/card-practice.css', 'css/diary-week.css', 'css/grade-plan.css',
   'css/orbit.css', 'css/planning.css', 'css/learning.css', 'css/progress.css',
   'css/workspace.css', 'css/capture.css', 'css/organize.css', 'css/quiz.css', 'css/notebook.css', 'icons/study-desk.svg',
   'css/month.css', 'css/focus-space.css', 'css/campus.css', 'css/studio.css',
-  'css/lesson.css', 'css/horizon.css', 'js/views/schoolday.js', 'js/views/queue.js', 'icons/harbour.svg',
+  'css/welcome.css', 'icons/observatory.webp', 'css/lesson.css', 'css/horizon.css', 'js/views/schoolday.js', 'js/views/queue.js', 'icons/harbour.svg',
   'js/views/bag.js', 'icons/valley.svg', 'icons/pack.svg',
   'js/views/quiz.js', 'js/views/notes.js',
   'fonts/dm-sans.woff2', 'fonts/dm-sans-ext.woff2', 'icons/twilight.svg',

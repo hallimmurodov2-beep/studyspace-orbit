@@ -149,11 +149,14 @@ const Timer = {
     saveNow();
     this.syncAudio(); this.paint();
     if (at) return;                                   // finished while the app was closed: log quietly
-    Sound.chime();
-    this.notify(t('Focus session complete'), t('{n} min logged. Time for a break.', { n: mins }));
-    const goalHit = focusMinOn(todayStr()) >= state.settings.dailyGoal && focusMinOn(todayStr()) - mins < state.settings.dailyGoal;
-    if (goalHit) confetti();
-    this.sessionModal(sessionId, mins, task, goalHit, auto);
+    // Keep recording and starting breaks during a presentation without showing private assignments.
+    if (route.view !== 'welcome') {
+      Sound.chime();
+      this.notify(t('Focus session complete'), t('{n} min logged. Time for a break.', { n: mins }));
+      const goalHit = focusMinOn(todayStr()) >= state.settings.dailyGoal && focusMinOn(todayStr()) - mins < state.settings.dailyGoal;
+      if (goalHit) confetti();
+      this.sessionModal(sessionId, mins, task, goalHit, auto);
+    }
     if (auto && state.settings.autoBreak) this.start({ mode: next });
   },
   endBreak(auto) {
@@ -164,7 +167,7 @@ const Timer = {
       else if (tm.taskId && !s.tasks.some(x=>x.id===tm.taskId && isOpen(x))) tm.taskId='';
     }, { noUndo:true });
     this.syncAudio(); this.paint();
-    if (auto) {
+    if (auto && route.view !== 'welcome') {
       Sound.soft(); this.notify(t('Break is over'), t('Ready for the next round?'));
       toast('Break is over. Ready for the next round?', {
         action:state.timer.followQueue?'Start next':'Start focus',
