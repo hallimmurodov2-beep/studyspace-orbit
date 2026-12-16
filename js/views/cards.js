@@ -44,6 +44,75 @@ function reviewIllustration() {
   </div>`;
 }
 
+/* One unfinished review per device. Keep references and scheduling fingerprints
+   separate from the planner so a resume never replays an answer or syncs a tab. */
+const reviewKey = STORE_KEY + '.review';
+let reviewMemory;
+function writeReviewDraft(draft) {
+  reviewMemory = draft;
+  if (PREVIEW) return;
+  try {
+    if (draft) localStorage.setItem(reviewKey, JSON.stringify(draft));
+    else localStorage.removeItem(reviewKey);
+  } catch { /* This tab can still resume if storage is unavailable. */ }
+}
+function clearReviewDraft() { writeReviewDraft(null); }
+window.addEventListener('storage', e => {
+  if (PREVIEW || e.key !== reviewKey) return;
+  reviewMemory = undefined;
+  if (route.view === 'cards' || route.view === 'today') requestRender();
+});
+
+function reviewStamp(card) {
+  return [quizStamp(card),card.deckId,card.state,card.reps,card.last,card.due].join('|');
+}
+function saveReviewDraft(st) {
+  if (st.finished) { clearReviewDraft(); return; }
+  writeReviewDraft({
+    planner: st.planner, day: todayStr(), elapsed: Math.max(0, Date.now() - st.t0),
+    deckId: st.deckId, ahead: st.ahead, n: st.n, answers: state.reviewLog[todayStr()],
+    queue: st.queue.slice(), seen: [...st.seen], difficult: [...st.difficult], versions: [...st.versions],
+  });
+}
+function reviewDraft() {
+  if (reviewMemory === undefined && !PREVIEW) {
+    try { reviewMemory = JSON.parse(localStorage.getItem(reviewKey)); }
+    catch { reviewMemory = null; }
+  }
+  const d = reviewMemory;
+  if (!d || d.planner !== state.createdAt || d.day !== todayStr() || d.answers !== state.reviewLog[d.day] ||
+      !Number.isSafeInteger(d.n) || d.n < 1 || d.n > d.answers || !Number.isFinite(d.elapsed) || d.elapsed < 0 ||
+      typeof d.deckId !== 'string' || (d.deckId && !byId(state.decks, d.deckId)) || !d.queue?.length ||
+      ![d.queue,d.seen,d.difficult,d.versions].every(a => Array.isArray(a) && a.length <= state.cards.length)) return null;
+  const seen = new Set(d.seen), difficult = new Set(d.difficult), ids = new Set(d.queue);
+  if (ids.size !== d.queue.length || !seen.size || seen.size > d.n || d.difficult.some(id => !seen.has(id))) return null;
+  for (const id of seen) ids.add(id);
+  if (d.versions.length !== ids.size || d.versions.some(row => !Array.isArray(row))) return null;
+  const versions = new Map(d.versions), cards = new Map(state.cards.map(c => [c.id,c]));
+  for (const id of ids) {
+    const c = cards.get(id);
+    if (!c || (d.deckId && d.deckId !== c.deckId) || reviewStamp(c) !== versions.get(id)) return null;
+  }
+  if (!d.ahead && d.queue.filter(id => cards.get(id).state === 'new').length > newLeftToday()) return null;
+  return { planner: d.planner, deckId: d.deckId, ahead: d.ahead, queue: d.queue.slice(), versions,
+    seen, difficult, done: ids.size - d.queue.length, n: d.n, t0: Date.now() - d.elapsed };
+}
+
+function pausedReview(deckId) {
+  if (ui.study) return '';
+  const st = reviewDraft();
+  if (!st || (deckId && deckId !== st.deckId)) return '';
+  const left = st.queue.length, label = st.deckId && !deckId ? byId(state.decks,st.deckId).name : 'Review paused';
+  const progress = st.done ? st.done + ' done' : nt(st.n,'answer','answers');
+  return html`<section class="paused-review card" data-key="paused-review" aria-label="Paused review">
+    ${ring(st.done / (st.done + left), 42, 4, 'var(--accent)', icon('pause',18))}
+    <div class="grow"><strong class="trunc" title="${label}">${label}</strong>
+      <span class="small muted num">${progress} · ${nt(left,'card','cards')} left</span></div>
+    <button class="btn primary" data-act="study-resume">${icon('play',15)}Resume</button>
+    <button class="btn icon ghost" data-act="study-dismiss" aria-label="End paused review" title="End this review and keep your ratings">${icon('x',17)}</button>
+  </section>`;
+}
+
 function reviewHero() {
   const stats = deckStats(state.cards), fresh = Math.min(stats.fresh, newLeftToday());
   const due = stats.due + fresh, answers = state.reviewLog[todayStr()] || 0;
@@ -82,6 +151,7 @@ function decksHome() {
     ${decks.length ? html`<div class="row wrap"><button class="btn" data-act="import-cards">${icon('upload', 16)}${t('Paste a list')}</button><button class="btn primary" data-act="new-deck">${icon('plus', 16)}${t('New deck')}</button></div>` : ''}
   </div>
   ${decks.length ? html`
+  ${pausedReview()}
   ${state.cards.length ? reviewHero() : ''}
   <div class="row decks-heading"><h2 class="h2 grow">${t('Your decks')} <span class="num muted">${decks.length}</span></h2>
     ${decks.length > 1 && decks[0].n ? html`<small class="muted">Most to review first</small>` : ''}
@@ -134,6 +204,7 @@ function deckPage(deck) {
     </div>
   </div>
   ${all.length ? html`
+  ${pausedReview(deck.id)}
   <section class="card pad deck-mastery">
     <div class="row"><h2 class="h3 grow">${t('Learning stages')}</h2>
       <span class="muted small" role="status">${t('{n} of {total} shown', { n: list.length, total: st.total })}</span>
@@ -256,7 +327,8 @@ function studyOverlay() {
   const grades = ['Again', 'Hard', 'Good', 'Easy'];
   return html`<div class="study" role="dialog" aria-modal="true" aria-label="Flashcard review">
     <div class="study-top">
-      <button class="btn ghost icon" data-act="study-exit" aria-label="Close" title="Close review (Esc)">${icon('x', 18)}</button>
+      ${st.n ? html`<button class="btn ghost study-pause" data-act="study-exit" title="Pause until later today (Esc)">${icon('pause', 16)}Pause</button>`
+        : html`<button class="btn ghost icon" data-act="study-exit" aria-label="Close" title="Close review (Esc)">${icon('x', 18)}</button>`}
       <div class="bar grow" role="progressbar" aria-label="Cards completed" aria-valuenow="${st.done}" aria-valuemin="0" aria-valuemax="${total}"><i style="width:${Math.round(st.done / total * 100)}%"></i></div>
       <span class="small num">${st.done} / ${total} done</span>
     </div>
@@ -294,6 +366,10 @@ function studyOverlay() {
 VIEWS.cards = {
   title: 'Flashcards', icon: 'cards',
   render(arg) {
+    if (ui.study && !ui.study.finished && !currentReviewCard(ui.study)) {
+      ui.study = null;
+      toast('Your cards changed. Start a fresh review.');
+    }
     const deck = arg && byId(state.decks, arg);
     return html`${deck ? deckPage(deck) : decksHome()}${ui.study ? studyOverlay() : ''}`;
   },
@@ -303,6 +379,30 @@ VIEWS.cards = {
   },
 };
 
+function showReview(st) {
+  const origin = ui.study?.origin || document.activeElement;
+  ui.study = { ...st, origin, flipped: false, finished: false };
+  if (route.view !== 'cards' || (route.arg && route.arg !== st.deckId)) go('cards' + (st.deckId ? '/' + st.deckId : ''));
+  else requestRender();
+}
+ACT['study-resume'] = () => {
+  const st = reviewDraft();
+  if (st) showReview(st);
+  else { requestRender(); toast('This review has expired. Start a fresh review.'); }
+};
+ACT['study-dismiss'] = () => {
+  const previous = reviewMemory;
+  if (!previous) { requestRender(); return; }
+  clearReviewDraft();
+  requestRender();
+  queueMicrotask(() => $('main [data-act="study"]:enabled, main [data-act="quiz-start"]:enabled')?.focus({ preventScroll:true }));
+  toast('Review ended. Your ratings are unchanged.', { action: 'Undo', onAction: () => {
+    if (ui.study || reviewMemory !== null || previous.answers !== state.reviewLog[previous.day] || previous.day !== todayStr() ||
+        previous.planner !== state.createdAt) { toast('This review is no longer available.'); return; }
+    writeReviewDraft(previous);
+    requestRender();
+  }});
+};
 function startStudy(deckId, extraNew = 0, limit = 0) {
   let q = studyQueue(deckId);
   if (extraNew) {
@@ -311,14 +411,18 @@ function startStudy(deckId, extraNew = 0, limit = 0) {
   }
   if (!q.length) { toast(t('Nothing due right now.')); return; }
   if (limit) q = q.slice(0, limit);
-  const origin = ui.study?.origin || document.activeElement;
-  ui.study = { deckId, queue: q, flipped: false, done: 0, seen: new Set(), difficult: new Set(),
-    n: 0, t0: Date.now(), finished: false, origin };
-  if (route.view !== 'cards') go('cards' + (deckId ? '/' + deckId : '')); else requestRender();
+  const ids = new Set(q), versions = new Map();
+  for (const c of state.cards) if (ids.has(c.id)) versions.set(c.id,reviewStamp(c));
+  showReview({ planner:state.createdAt, deckId, ahead: !!extraNew, versions, queue: q, done: 0,
+    seen: new Set(), difficult: new Set(), n: 0, t0: Date.now() });
+}
+function currentReviewCard(st) {
+  const c = byId(state.cards,st.queue[0]);
+  return c && st.planner === state.createdAt && st.versions.get(c.id) === reviewStamp(c) ? c : null;
 }
 function studyAnswer(grade) {
-  const st = ui.study; if (!st || !st.flipped) return;
-  const id = st.queue[0], card = byId(state.cards, id); if (!card) return;
+  const st = ui.study; if (!st || !st.flipped || st.finished) return;
+  const id = st.queue[0], card = currentReviewCard(st); if (!card) { requestRender(); return; }
   const wasNew = card.state === 'new', next = srsOutcome(card, grade), day = todayStr();
   commit(s => {
     Object.assign(byId(s.cards, id), next);
@@ -327,11 +431,13 @@ function studyAnswer(grade) {
   }, { noUndo: true });
   st.queue.shift();
   st.seen.add(id);
+  st.versions.set(id,reviewStamp(next));
   if (grade < 2) st.difficult.add(id);
   if (next.state === 'learn') st.queue.splice(Math.min(st.queue.length, grade === 0 ? 3 : 7), 0, id);
   else st.done++;
   st.flipped = false; st.n++;
   if (!st.queue.length) { st.finished = true; st.end = Date.now(); Sound.chime(); }
+  saveReviewDraft(st);
   requestRender();
 }
 function studyKey(e) {
@@ -366,8 +472,9 @@ ACT['study-exit'] = () => {
   setUI(u => { u.study = null; });
   queueMicrotask(() => {
     const targets = 'main [data-act="study"]:enabled, main [data-act="deck-practice"]:enabled, main [data-act="quiz-start"]:enabled';
-    const target = origin?.isConnected && origin.matches(targets) ? origin : $(targets);
-    target?.focus({ preventScroll: true });
+    const resume = $('main [data-act="study-resume"]');
+    const target = resume || (origin?.isConnected && origin.matches(targets) ? origin : $(targets));
+    target?.focus({ preventScroll: !resume });
   });
 };
 ACT['filter-cards'] = el => setUI(u => {

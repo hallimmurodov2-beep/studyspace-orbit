@@ -112,10 +112,34 @@ function workspaceNotice() {
 }
 ACT['reload-app'] = () => { if (_saveTimer) saveNow(); if (storageOK) location.reload(); };
 
+// The clock opens the full timer. Its adjacent control never starts an idle session.
+function compactTimer(rail) {
+  if (!Timer.active()) return '';
+  const tm = state.timer, paused = tm.status === 'paused';
+  const name = Timer.isFocus() ? byId(state.tasks, tm.taskId)?.title || subjName(tm.subjectId) || 'Focusing' : 'On a break';
+  const action = (paused ? 'Resume ' : 'Pause ') + (Timer.isFocus() ? 'focus timer' : 'break timer');
+  const cls = rail ? 'side-timer' : 'header-timer' + (sidebarHidden ? '' : ' only-m');
+  return html`<div class="mini-timer ${cls} ${paused ? 'is-paused' : ''}" data-key="mini-timer">
+    <button class="mini-open" data-act="go" data-to="focus" title="Open Focus · ${name}">
+      ${rail ? html`<i class="pulse ${paused ? 'paused' : ''}"></i>` : ''}
+      <div class="grow"><span class="sr-only">Open Focus, ${paused ? 'paused' : 'running'}</span>
+        <b data-clock>${Timer.clock()}</b>${rail ? html`<span class="mini-task">${name}</span>` : ''}</div>
+    </button>
+    <button class="mini-toggle" data-act="mini-toggle" aria-label="${action}" title="${action}">
+      ${icon(paused ? 'play' : 'pause', 16)}
+    </button>
+  </div>`;
+}
+ACT['mini-toggle'] = () => {
+  if (!Timer.active()) return;
+  if (state.timer.status === 'running' && !state.timer.flow && !Timer.remaining()) { Timer.tick(); return; }
+  Timer.toggle();
+};
+
 function shellHTML(v) {
   const sidebarAction = t(sidebarHidden ? 'Show sidebar' : 'Hide sidebar');
   const toggle = html`<button type="button" class="sidebar-toggle hide-m" data-act="toggle-sidebar" aria-controls="side" aria-expanded="${String(!sidebarHidden)}" aria-label="${sidebarAction}" title="${sidebarAction}">${icon('sidebar', 20)}</button>`;
-  const tm = state.timer, p = state.profile;
+  const p = state.profile;
   const initial = (p.name || 'S').trim().charAt(0).toUpperCase();
   return html`
   ${DEFS}
@@ -128,10 +152,7 @@ function shellHTML(v) {
           <a class="nav-item ${route.view === n[0] ? 'active' : ''}" href="#/${n[0]}" ${route.view === n[0] ? raw('aria-current="page"') : ''} aria-label="${t(n[1])}" title="${t(n[1])}">${icon(n[2], 19)}<span>${t(n[1])}</span>${navCount(n[0])}</a>`)}
       </nav>
       <div class="side-foot">
-        ${Timer.active() ? html`<button class="side-timer" data-act="go" data-to="focus" id="side-timer">
-          <i class="pulse ${tm.status === 'paused' ? 'paused' : ''}"></i>
-          <div class="grow"><b data-clock>${Timer.clock()}</b><span>${tm.mode === 'focus' ? ((byId(state.tasks, tm.taskId) || {}).title || t('Focusing')) : t('On a break')}</span></div>
-        </button>` : ''}
+        ${compactTimer(true)}
         <button type="button" class="nav-item shortcut-link" data-act="shortcuts" title="Keyboard shortcuts" aria-label="Keyboard shortcuts">${icon('keyboard', 19)}<span>Shortcuts</span><kbd>?</kbd></button>
         <a class="nav-item ${route.view === 'settings' ? 'active' : ''}" href="#/settings" ${route.view === 'settings' ? raw('aria-current="page"') : ''} title="${t('Settings')}">${icon('settings', 19)}<span>${t('Settings')}</span></a>
         <button class="me" aria-label="Profile settings" data-act="go" data-to="settings">
@@ -149,7 +170,7 @@ function shellHTML(v) {
         <div class="grow"></div>
         ${schoolHeader()}
         <a class="topbar-date hide-m" href="#/today" title="Go to Today">${icon('calendar', 17)}${fmtDate(todayStr(), 'long')}</a>
-        ${Timer.active() ? html`<button class="btn sm soft ${sidebarHidden ? '' : 'only-m'}" data-act="go" data-to="focus">${icon('timer', 14)}<span data-clock class="num">${Timer.clock()}</span></button>` : ''}
+        ${compactTimer(false)}
         <button class="btn icon ghost" data-act="toggle-theme" aria-label="${document.documentElement.dataset.theme === 'dark' ? 'Use light theme' : 'Use dark theme'}" title="${t('Toggle theme')}">${icon(document.documentElement.dataset.theme === 'dark' ? 'sun' : 'moon', 17)}</button>
         <button class="btn primary" data-act="new-menu" aria-label="New" aria-haspopup="menu">${icon('plus', 16)}<span class="hide-m">${t('New|button')}</span></button>
       </header>
@@ -178,6 +199,11 @@ function render() {
   const previousFocus = document.activeElement;
   morph($('#app'), shellHTML(v));
   const detail = $('.drawer, .classsheet');
+  if (detail && detail !== oldDetail) {
+    if (ui.taskOpen) rememberRecord('tasks', ui.taskOpen);
+    else if (ui.classSheet) rememberRecord('lessons', ui.classSheet.lessonId, ui.classSheet.date);
+  }
+  if (route.view === 'exams' && ui.exams.jumpId) rememberRecord('exams', ui.exams.jumpId);
   if (detail && !modalStack.length && detail !== oldDetail) {
     if (!oldDetail) detailTrigger = previousFocus;
     detail.querySelector('button[aria-label="Close"]')?.focus({ preventScroll: true });
@@ -221,7 +247,7 @@ function readingContext() {
   if (route.view === 'day') return 'day/' + route.arg;
   if (route.view === 'bag') return 'bag/' + route.arg;
   if (route.view === 'diary') return 'diary/' + diaryWeek() + (ui.diary.mode === 'homework' ? '/homework/' + (ui.diary.day || 'week') : '');
-  if (route.view === 'calendar') return 'calendar/' + (ui.cal.anchor || todayStr()) + (ui.cal.month ? '/month' : ui.cal.single ? '/day' : '');
+  if (route.view === 'calendar') return 'calendar/' + (ui.cal.anchor || todayStr()) + (ui.cal.agenda ? (ui.cal.deadlines ? '/agenda/due' : '/agenda') : ui.cal.month ? '/month' : ui.cal.single ? '/day' : '');
   if (route.view === 'tasks') return 'tasks/' + ui.tasks.filter + '/' + ui.tasks.layout + '/' + ui.tasks.group;
   return '';
 }
@@ -235,7 +261,7 @@ function capturePlace(el) {
   if (!context) return null;
   let row = el?.closest('[data-key]');
   if (!row && scrollY > 60) {
-    row = $$('.dy-row[data-key], .task[data-key], .kan-card[data-key], .cal-ev[data-key]', main)
+    row = $$('.dy-row[data-key], .task[data-key], .kan-card[data-key], .cal-ev[data-key], .agenda-row[data-key]', main)
       .find(node => node.getBoundingClientRect().bottom > 64 && node.getBoundingClientRect().top < innerHeight);
   }
   return { context, y: scrollY, row: row && row !== main ? row.dataset.key : '',
@@ -273,7 +299,8 @@ window.addEventListener('pagehide', () => {
   rememberPlace(detailOrigin || capturePlace());
   try {
     sessionStorage.setItem(readingKey, JSON.stringify({ day: todayStr(), places: [...readingPlaces],
-      diary: ui.diary.anchor, diaryMode: ui.diary.mode, diaryDay: ui.diary.day, calendar: ui.cal.anchor, single: ui.cal.single, month: ui.cal.month, filter: ui.tasks.filter, layout: ui.tasks.layout, group: ui.tasks.group }));
+      recent: PREVIEW ? undefined : recentWindow,
+      diary: ui.diary.anchor, diaryMode: ui.diary.mode, diaryDay: ui.diary.day, calendar: ui.cal.anchor, single: ui.cal.single, month: ui.cal.month, agenda: ui.cal.agenda, deadlines: ui.cal.deadlines, filter: ui.tasks.filter, layout: ui.tasks.layout, group: ui.tasks.group }));
   } catch { /* A private tab can still remember positions while open. */ }
 });
 function loadReadingPlaces() {
@@ -281,12 +308,19 @@ function loadReadingPlaces() {
     const saved = JSON.parse(sessionStorage.getItem(readingKey));
     if (!saved || saved.day !== todayStr() || (SANDBOX && new URLSearchParams(location.search).has('fresh'))) return;
     for (const [, place] of saved.places) rememberPlace(place);
+    const recent = saved.recent;
+    if (!PREVIEW && Array.isArray(recent?.items) && recent.items.length <= 4 &&
+        recent.items.every(r => typeof r?.id === 'string' && typeof r.kind === 'string' && typeof r.date === 'string')) {
+      recentWindow = recent;
+    }
     ui.diary.anchor = saved.diary;
     ui.diary.mode = saved.diaryMode === 'homework' ? 'homework' : 'timetable';
     ui.diary.day = isYmd(saved.diaryDay) ? saved.diaryDay : '';
     ui.cal.anchor = saved.calendar;
     ui.cal.single = saved.single === true;
     ui.cal.month = saved.month === true;
+    ui.cal.agenda = !ui.cal.month && !ui.cal.single && saved.agenda === true;
+    ui.cal.deadlines = ui.cal.agenda && saved.deadlines === true;
     Object.assign(ui.tasks, { filter: saved.filter, layout: saved.layout, group: saved.group });
   } catch { /* Start with the default view. */ }
 }
@@ -307,8 +341,8 @@ function parseRoute() {
   } else {
     try { next.arg = decodeURIComponent(arg); } catch { /* Render the base view. */ }
   }
-  const month = view === 'calendar' && (next.arg === 'month' || next.arg.startsWith('month/'));
-  const monthDate = month && next.arg.slice(6);
+  const [mode, anchor] = next.arg.split('/');
+  const range = view === 'calendar' && (mode === 'month' || mode === 'agenda');
   const day = pendingCalendarDraft?.date || (view === 'calendar' && validCalendarDate(next.arg) ? next.arg : '');
   const changed = next.view !== route.view;
   const detailChanged = next.arg !== route.arg && ['subjects','cards','notes','settings','bag','day'].includes(view);
@@ -317,16 +351,19 @@ function parseRoute() {
     detailOrigin = null;
     restoreView = true;
   }
-  if (month) {
-    ui.cal.month = true;
+  if (range) {
+    ui.cal.month = mode === 'month';
+    ui.cal.agenda = mode === 'agenda';
+    if (!ui.cal.agenda) ui.cal.deadlines = false;
     ui.cal.single = false;
-    ui.cal.anchor = monthDate && validCalendarDate(monthDate) ? monthDate : todayStr();
+    ui.cal.anchor = anchor && validCalendarDate(anchor) ? anchor : todayStr();
   } else if (day) {
-    ui.cal.month = false;
+    ui.cal.deadlines = ui.cal.agenda = ui.cal.month = false;
     ui.cal.anchor = day;
     ui.cal.single = true;
   }
   route = next;
+  if (['notes','subjects','cards'].includes(view) && next.arg) rememberRecord(view, next.arg);
   closeMenu();
   if (changed && view==='welcome') {
     closeAllModals();
@@ -402,38 +439,43 @@ ACT['more-menu'] = el => openMenu(el, [
   { icon: 'brush', label: 'Edit tabs', fn: () => ACT['edit-tabs']() },
 ]);
 
-ACT['edit-tabs'] = () => {
-  let draft = phoneTabs.slice(), slot = 1;
+// Both shortcut rows support replacement and reordering. A tool already in use swaps slots.
+function editShortcuts(home) {
+  const first = home ? 0 : 1;
+  const choices = home ? DAY_TOOLS : NAV_VIEWS.slice(1);
+  const choice = key => choices.find(row => row[0] === key);
+  const title = home ? 'Today’s shortcuts' : 'Phone shortcuts';
+  let draft = (home ? dayTools : phoneTabs).slice(), slot = first;
   openModal({
-    title: 'Phone shortcuts', cls: 'phone-tabs',
+    title, cls: home ? 'phone-tabs day-tools' : 'phone-tabs',
     body: html`
-      <p class="muted small">Choose a tab, then pick the tool you want in its place. Today and More always stay in reach.</p>
-      <div class="tab-preview" role="group" aria-label="Tab to change">
-        <span>${icon('sun', 20)}${t('Today')}</span>
-        ${[1, 2, 3].map(i => html`<button type="button" data-slot="${i}"></button>`)}
-        <span>${icon('menu', 20)}${t('More')}</span>
+      <p class="muted small">${home ? 'Choose a shortcut, then pick a tool. Pick one already in the row to swap places.' : 'Choose a tab, then pick the tool you want in its place. Today and More always stay in reach.'}</p>
+      <div class="tab-preview" role="group" aria-label="Shortcut to change">
+        ${home ? '' : html`<span>${icon('sun', 20)}Today</span>`}
+        ${draft.map((key, i) => i < first ? '' : html`<button type="button" data-slot="${i}" ${i === first ? raw('autofocus') : ''}></button>`)}
+        ${home ? '' : html`<span>${icon('menu', 20)}More</span>`}
       </div>
       <div class="tool-list" role="group" aria-label="Replacement tool">
-        ${NAV_VIEWS.slice(1).map(([key, label, ic]) => html`<button type="button" data-tool="${key}">${icon(ic, 18)}${t(label)}<span></span></button>`)}
+        ${choices.map(([key, label, ic]) => html`<button type="button" data-tool="${key}">${icon(ic, 18)}${t(label)}<span></span></button>`)}
       </div>
       <span class="sr-only" role="status"></span>`,
     foot: html`<button type="button" class="btn ghost left" data-reset-tabs>Reset</button>
-      <button type="button" class="btn ghost" data-close>${t('Cancel')}</button>
-      <button class="btn primary">${t('Save')}</button>`,
+      <button type="button" class="btn ghost" data-close>Cancel</button>
+      <button class="btn primary">Save</button>`,
     onMount: scrim => {
       function update() {
         for (const b of scrim.querySelectorAll('[data-slot]')) {
-          const i = +b.dataset.slot, [, label, ic] = NAV_VIEWS.find(n => n[0] === draft[i]);
+          const i = +b.dataset.slot, [, label, ic] = choice(draft[i]);
           b.innerHTML = html`${icon(ic, 20)}<span>${t(label)}</span>`;
           b.setAttribute('aria-pressed', String(i === slot));
-          b.setAttribute('aria-label', 'Tab ' + i + ', ' + t(label));
+          b.setAttribute('aria-label', 'Shortcut ' + (i + 1 - first) + ', ' + t(label));
         }
         for (const b of scrim.querySelectorAll('[data-tool]')) {
           const i = draft.indexOf(b.dataset.tool);
           b.setAttribute('aria-pressed', String(i === slot));
-          b.querySelector('span').textContent = i > 0 ? i : '';
+          b.querySelector('span').textContent = i >= first ? i + 1 - first : '';
         }
-        scrim.querySelector('[role=status]').textContent = 'Tab ' + slot + ' is ' + t(NAV_VIEWS.find(n => n[0] === draft[slot])[1]);
+        scrim.querySelector('[role=status]').textContent = 'Shortcut ' + (slot + 1 - first) + ' is ' + t(choice(draft[slot])[1]);
       }
       scrim.addEventListener('click', e => {
         const b = e.target.closest('button');
@@ -441,22 +483,26 @@ ACT['edit-tabs'] = () => {
         if (b.dataset.slot) slot = +b.dataset.slot;
         else if (b.dataset.tool) {
           const other = draft.indexOf(b.dataset.tool);
-          if (other > 0) draft[other] = draft[slot];
+          if (other >= first) draft[other] = draft[slot];
           draft[slot] = b.dataset.tool;
-        } else if (b.hasAttribute('data-reset-tabs')) { draft = DEFAULT_TABS.slice(); slot = 1; }
+        } else if (b.hasAttribute('data-reset-tabs')) { draft = (home ? DEFAULT_DAY_TOOLS : DEFAULT_TABS).slice(); slot = first; }
         else return;
         update();
       });
       update();
     },
     onSubmit: () => {
-      phoneTabs = draft;
-      try { if (!PREVIEW) localStorage.setItem(TAB_KEY, JSON.stringify(phoneTabs)); }
+      if (home) dayTools = draft;
+      else phoneTabs = draft;
+      try { if (!PREVIEW) localStorage.setItem(home ? DAY_TOOL_KEY : TAB_KEY, JSON.stringify(draft)); }
       catch { toast('Shortcuts updated for this session only.'); }
       requestRender();
     },
   });
-};
+}
+ACT['edit-tabs'] = () => editShortcuts(false);
+ACT['edit-day-tools'] = () => editShortcuts(true);
+
 ACT.undo = () => { if (!undo()) toast(t('Nothing to undo')); };
 ACT['quick-add'] = () => openQuickAdd();
 
@@ -464,6 +510,7 @@ function newItems() {
   return [
     { icon: 'tasks', label: t('Task'), fn: () => openQuickAdd() },
     { icon: 'note', label: 'Note', fn: () => ACT['new-note']() },
+    { icon: 'list', label: 'Paste assignments', fn: () => openAssignmentList({}) },
     { icon: 'calendar', label: t('Study block'), fn: () => openEventModal() },
     { icon: 'exam', label: t('Exam'), fn: () => openExamModal() },
     { icon: 'link', label: 'Study link', fn: () => editResource(null, route.view === 'subjects' ? route.arg : '') },
@@ -490,8 +537,8 @@ function quickTaskFields(text, defaults = {}, edits = {}, smart = true) {
 }
 function openQuickAdd(prefill = '', defaults = {}) {
   const today = todayStr(), tomorrow = addDays(today, 1);
-  let edits = {};
-  const fields = f => quickTaskFields(f.q.value, defaults, edits, f.smart.checked);
+  let edits = {}, carried = {}, added = 0;
+  const fields = f => quickTaskFields(f.q.value, { ...defaults, ...carried }, edits, f.smart.checked);
   openModal({
     title: t('New task'), cls: 'capture',
     body: html`
@@ -515,8 +562,10 @@ function openQuickAdd(prefill = '', defaults = {}) {
         <strong data-preview-title></strong>
         <div class="parsed" id="qa-parsed"></div>
       </div>`,
-    foot: html`<span class="left hint hide-m"><kbd>Enter</kbd> ${t('to add')}</span><button type="button" class="btn ghost" data-close>${t('Cancel')}</button><button class="btn primary">${icon('plus', 15)}${t('Add task')}</button>`,
-    onMount: scrim => {
+    foot: html`<button type="button" class="btn ghost left" data-close>Cancel</button>
+      <button type="button" class="btn" data-add-another title="Save and keep the subject and date for another task (Ctrl or ⌘ + Enter)">Add &amp; next</button>
+      <button type="submit" class="btn primary">${icon('plus', 15)}Add task</button>`,
+    onMount: (scrim, entry) => {
       const f = $('form', scrim), days = $$('[data-capture-day]', f), reset = $('[data-reset-fields]', f);
       const update = () => {
         const p = fields(f), next = nextLessonDate(p.subjectId);
@@ -531,13 +580,14 @@ function openQuickAdd(prefill = '', defaults = {}) {
           }
           day.setAttribute('aria-pressed', String(value === (edits.due === 'lesson' && next ? 'lesson' : p.due)));
         }
-        reset.hidden = !Object.keys(edits).length;
+        $('.modal-foot [data-close]', f).textContent = added && !f.q.value.trim() ? 'Done' : 'Cancel';
+        reset.hidden = !Object.keys(edits).length && !Object.keys(carried).length;
         const title = $('[data-preview-title]', f), chips = $('#qa-parsed', f);
-        title.textContent = p.title || (f.q.value.trim() ? 'Add a title for your task' : 'Task preview');
+        title.textContent = p.title || (f.q.value.trim() ? 'Add a title for your task' : added ? nt(added, 'task added', 'tasks added') : 'Task preview');
         title.classList.toggle('muted', !p.title);
         chips.innerHTML = html`${parsedChips(p)}`;
         if (!f.q.value && f.smart.checked && !chips.childElementCount) {
-          chips.textContent = 'Try “Friday” for the due date, “30m” for time or “!!” for priority.';
+          chips.textContent = 'Type “next school day” or “30m”, or paste a list of assignments.';
         }
         f.q.setCustomValidity('');
       };
@@ -554,29 +604,105 @@ function openQuickAdd(prefill = '', defaults = {}) {
         f.due.value = edits.due === 'lesson' ? nextLessonDate(f.subjectId.value) : edits.due;
         update();
       };
-      reset.onclick = () => { edits = {}; update(); f.q.focus(); };
+      reset.onclick = () => { edits = {}; carried = {}; update(); f.q.focus(); };
+      $('[data-add-another]', f).onclick = () => {
+        if (!save(f, true)) return;
+        f.q.value = '';
+        edits = {};
+        update(); f.q.focus();
+      };
+      f.q.addEventListener('keydown', e => {
+        if (e.key !== 'Enter' || e.isComposing || !(e.ctrlKey || e.metaKey)) return;
+        e.preventDefault();
+        if (!e.repeat) $('[data-add-another]', f).click();
+      });
+      f.q.addEventListener('paste', e => {
+        const text = e.clipboardData?.getData('text/plain') || '';
+        if (f.q.value.trim() || !f.smart.checked || !text.trim().includes('\n')) return;
+        e.preventDefault();
+        const p = fields(f);
+        openAssignmentList({ subject:p.subjectId, due:p.due, project:p.projectId, exam:p.examId,
+          est:p.est, priority:p.priority }, text, () => queueMicrotask(() => closeModal(entry)));
+      });
       update();
     },
-    onSubmit: (d, f) => {
-      const task = fields(f);
-      f.q.setCustomValidity(task.title ? '' : 'Give your task a title or turn off Detect details.');
-      if (!f.reportValidity()) return false;
-      saveQuickTask(task);
-    },
+    onSubmit: (d, f) => save(f, false),
   });
+  function save(f, again) {
+    const task = fields(f);
+    f.q.setCustomValidity(task.title ? '' : 'Give your task a title or turn off Detect details.');
+    if (!f.reportValidity()) return false;
+    if (task.subjectId && !subjectOf(task.subjectId)) { toast('Choose a current subject.'); return false; }
+    saveQuickTask(task, !again);
+    if (again) {
+      added++;
+      carried = { subjectId: task.subjectId, due: task.due };
+    }
+    return true;
+  }
 }
 function addQuickTask(text, defaults) {
   return saveQuickTask(quickTaskFields(text, defaults));
 }
-function saveQuickTask(fields) {
+function saveQuickTask(fields, notify = true) {
   if (!fields.title) return null;
   const task = newTask(fields);
   commit(s => { s.tasks.push(task); });
-  toast(t('Task added'), { action: t('Open'), onAction: () => setUI(u => { u.taskOpen = task.id; }) });
+  if (notify) toast(t('Task added'), { action: t('Open'), onAction: () => setUI(u => { u.taskOpen = task.id; }) });
   return task;
 }
 
 /* ── command palette ── */
+// Keep just four references in this tab for the school day. Titles, rooms and
+// deadlines are read from the live planner so edits, deletions and days off apply.
+let recentWindow = { planner: 0, day: '', items: [] };
+function recentRefs() {
+  const day = todayStr();
+  if (recentWindow.planner !== state.createdAt || recentWindow.day !== day) {
+    recentWindow = { planner: state.createdAt, day, items: [] };
+  }
+  return recentWindow.items;
+}
+function rememberRecord(kind, id, date = '') {
+  if (!id) return;
+  const refs = recentRefs();
+  const i = refs.findIndex(item => item.kind === kind && item.id === id && item.date === date);
+  if (i >= 0) refs.splice(i, 1);
+  refs.unshift({ kind, id, date });
+  if (refs.length > 4) refs.pop();
+}
+function lessonResult(lesson, date) {
+  const subject = subjectOf(lesson.subjectId);
+  return {
+    ic: 'bell', label: lesson.exam?.title || subject?.name || 'Class',
+    hint: [relDay(date), lesson.start, lesson.room && 'Room ' + lesson.room].filter(Boolean).join(' · '),
+    run: () => openClassSheet(lesson.id, date),
+  };
+}
+function recentResults() {
+  return recentRefs().map(({kind, id, date}) => {
+    if (kind === 'lessons') {
+      const lesson = validCalendarDate(date) && byId(lessonsOn(date), id);
+      return lesson && lessonResult(lesson, date);
+    }
+    if (!['tasks','notes','subjects','cards','exams'].includes(kind)) return;
+    const record = byId(kind === 'cards' ? state.decks : state[kind], id);
+    if (!record) return;
+    const dest = kind + '/' + encodeURIComponent(id);
+    const jump = () => go(dest);
+    const result = (ic, type, run = jump, extra = '') => ({
+      ic, label: record.title || record.name || 'Untitled note', run,
+      hint: [type, subjName(record.subjectId), extra].filter(Boolean).join(' · '),
+    });
+    if (kind === 'tasks') return result(isOpen(record) ? 'tasks' : 'check', isOpen(record) ? 'Task' : 'Completed',
+      () => setUI(u => { u.taskOpen = id; }), record.due && 'Due ' + relDay(record.due));
+    if (kind === 'exams') return result('exam', 'Exam', () => showExam(id), relDay(record.date));
+    if (kind === 'subjects') return result('book', 'Subject');
+    if (kind === 'cards') return result('cards', 'Deck');
+    return result('note', 'Note');
+  }).filter(Boolean);
+}
+
 const PALETTE_SCOPES = ['All', 'Tasks', 'Exams', 'Cards', 'Calendar', 'Grades', 'Notes', 'Links'];
 const searchText = value => String(value || '').normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase();
 
@@ -587,12 +713,15 @@ function paletteIndex(includeRecords) {
   };
   for (const n of [...NAV_VIEWS, ['settings', 'Settings', 'settings']]) push('All', t('Go to'), n[2], t(n[1]), () => go(n[0]));
   const acts = [
+    ['tasks', 'New task', () => openQuickAdd()],
+    ['list', 'Paste assignments', () => openAssignmentList({})],
     ['timer', 'Start a focus session', () => Timer.requestFocus()],
     ['sparkles', 'Auto-plan my week', () => { go('calendar'); openAutoPlan(); }],
     ['bell','School day',()=>go('day/bells')],
     ['moon','Day review',()=>go('day/review')],
     ['queue','Study queue',()=>openQueue()],
     ['school','Build a school day',()=>buildSchoolDay()],
+    ['list', 'Agenda · next 7 days', () => go('calendar/agenda/' + todayStr())],
     ['calendar', 'Month view', () => go('calendar/month/' + todayStr())],
     ['link', 'Save study link', () => editResource()],
     ['bag', 'Pack for the next school day', () => go('bag')],
@@ -607,6 +736,7 @@ function paletteIndex(includeRecords) {
     ['layers', 'Enter report card marks', () => { go('grades'); openTermMarks(); }],
     ['cards', 'New flashcard', () => openCardModal()],
     ['calendar', 'New study block', () => openEventModal()],
+    ['settings', 'Customize Today’s shortcuts', () => editShortcuts(true)],
     ['landscape', 'Change today’s backdrop', chooseScene],
     ['moon', 'Toggle light / dark theme', () => ACT['toggle-theme']()],
     ['download', 'Export backup', () => exportBackup()],
@@ -649,6 +779,15 @@ function paletteIndex(includeRecords) {
     push('Cards','Flashcards','cards',x.front,() => openCardModal(x),hint('Flashcard',deck?.name,(x.back || '').slice(0,65)),
       hint(subjName(deck?.subjectId),x.back));
   }
+  const today = todayStr();
+  for (let i = 0; i < 7; i++) {
+    const date = addDays(today, i);
+    for (const lesson of lessonsOn(date)) {
+      const item = lessonResult(lesson, date), sub = subjectOf(lesson.subjectId);
+      push('Calendar', 'Lessons', item.ic, item.label, item.run, item.hint,
+        hint('Class', date, fmtDate(date, 'wdlong'), sub?.name, sub?.teacher));
+    }
+  }
   for (const x of state.events) push('Calendar','Study blocks','calendar',x.title || 'Study block',() => openEventModal(x),
     hint('Study block',subjName(x.subjectId), day(x.date), x.start && x.start + '–' + x.end),x.date);
   for (const x of state.grades) push('Grades','Grades','star',x.title || 'Grade',() => openGradeModal(x),
@@ -667,7 +806,8 @@ function paletteItems(query, scope, index) {
 }
 
 function openPalette() {
-  if ($('.palette')) return;
+  if (modalStack.length || ui.study || ui.zen) return;
+  closeMenu();
   const entry = openModal({
     bare: true,
     body: html`<div class="palette" role="dialog" aria-label="Search workspace">
@@ -675,6 +815,9 @@ function openPalette() {
         aria-label="Search workspace" aria-controls="pal-list" aria-expanded="true" aria-autocomplete="list"
         placeholder="Search your workspace…"><button type="button" class="btn icon ghost sm" data-close aria-label="Close search">${icon('x',16)}</button></div>
       <div class="pal-scopes" role="group" aria-label="Search in">${PALETTE_SCOPES.map(scope => html`<button type="button" data-scope="${scope}" aria-pressed="${String(scope === 'All')}">${scope}</button>`)}</div>
+      <div class="pal-recent" hidden>${icon('clock',14)}Recently opened
+        <button type="button" class="linkbtn" data-clear-recent aria-label="Clear recently opened items">Clear</button>
+      </div>
       <div class="palette-list" id="pal-list" role="listbox" aria-label="Search results"></div>
       <div class="palette-foot"><span data-result-count role="status"></span><button type="button" class="linkbtn" data-more hidden>Show more</button>
         <span class="hide-m"><kbd>↑</kbd> <kbd>↓</kbd> navigate · <kbd>Enter</kbd> open</span></div>
@@ -700,7 +843,9 @@ function openPalette() {
         if (indexedState !== state || indexedAt !== state.updatedAt || records !== indexedRecords) {
           index = paletteIndex(records); indexedState = state; indexedAt = state.updatedAt; indexedRecords = records;
         }
-        const matches = paletteItems(q,scope,index);
+        const recent = records ? [] : recentResults();
+        $('.pal-recent',scrim).hidden = !recent.length;
+        const matches = recent.concat(paletteItems(q,scope,index));
         items = matches.slice(0,limit);
         more.hidden = matches.length <= limit;
         $('[data-result-count]',scrim).textContent = nt(matches.length,'result','results');
@@ -709,7 +854,7 @@ function openPalette() {
           if (parsed.title) items.push({ group:'Create', ic:'plus', label:'Add task “' + parsed.title + '”', run:() => addQuickTask(q),
             hint:[parsed.due && relDay(parsed.due), parsed.est && fmtDur(parsed.est),subjName(parsed.subjectId)].filter(Boolean).join(' · ') });
         }
-        list.innerHTML = items.length ? items.map((it,i) => html`<div class="palette-item" role="option" id="pal-r-${i}" aria-selected="false" data-i="${i}">
+        list.innerHTML = items.length ? items.map((it,i) => html`<div class="palette-item${i < recent.length ? ' recent-item' : ''}" role="option" id="pal-r-${i}" aria-selected="false" data-i="${i}">
           ${icon(it.ic,17)}<span class="pal-copy"><span class="trunc">${it.label}</span><small>${it.hint || it.group}</small></span></div>`).join('') :
           '<div class="empty"><p>No results. Try another word or search in All.</p></div>';
         select(0,false); list.scrollTop = 0;
@@ -717,7 +862,15 @@ function openPalette() {
       input.addEventListener('input', () => { limit = 24; refresh(); });
       const run = i => {
         if (indexedState !== state || indexedAt !== state.updatedAt) { refresh(); toast('Workspace changed. Choose from the refreshed results.'); return; }
-        const it = items[i]; if (it) { closeModal(entry); it.run(); }
+        const it = items[i];
+        if (!it) return;
+        closeModal(entry);
+        if (ui.taskOpen || ui.classSheet) {
+          finishTaskEdit();
+          ui.taskOpen = ''; ui.classSheet = null;
+          requestRender();
+        }
+        it.run();
       };
       input.addEventListener('keydown', e => {
         if (e.isComposing || !items.length) return;
@@ -733,6 +886,10 @@ function openPalette() {
           $$('[data-scope]',scrim).forEach(b => b.setAttribute('aria-pressed',String(b === filter)));
           limit = 24; refresh(); input.focus();
         }
+        if (e.target.closest('[data-clear-recent]')) {
+          recentRefs().length = 0;
+          refresh(); input.focus();
+        }
         if (e.target.closest('[data-more]')) {
           const firstNew = limit;
           limit += 24; refresh(); input.focus(); select(firstNew,true);
@@ -746,7 +903,7 @@ function openPalette() {
 
 function openShortcuts() {
   const mod = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl';
-  const rows = [[`${mod} K`, 'Search and command palette'], ['N', 'New task'], ['B', 'Open Notebook'], ['Shift B', 'New note'], ['1 – 9', 'Jump between sections'], [`${mod} Z`, 'Undo last change'], ['Space', 'Start / pause the timer (Focus)'], ['Space · 1 2 3 4', 'Flip and grade a flashcard'], ['Esc', 'Close dialogs'], ['?', 'Show this list']];
+  const rows = [[`${mod} K`, 'Search and command palette'], ['N', 'New task'], [`${mod} Enter`, 'Add another task (New task)'], ['B', 'Open Notebook'], ['Shift B', 'New note'], ['1 – 9', 'Jump between sections'], [`${mod} Z`, 'Undo last change'], ['Space', 'Start / pause the timer (Focus)'], ['Space · 1 2 3 4', 'Flip and grade a flashcard'], ['Esc', 'Close dialogs'], ['?', 'Show this list']];
   openModal({
     title: t('Keyboard shortcuts'), cls: 'narrow',
     body: html`<div class="col" style="gap:4px">${rows.map(([k, l]) => html`<div class="spread" style="padding:7px 0;border-bottom:1px solid var(--line)"><span>${t(l)}</span><kbd>${k}</kbd></div>`)}</div>`,
@@ -807,7 +964,11 @@ function checkReminder() {
 /* ── boot ── */
 function boot() {
   if ('scrollRestoration' in history) history.scrollRestoration = 'manual';   // each screen opens at its own start (the Diary jumps to today)
-  if (SANDBOX && /[?&]fresh\b/.test(location.search)) { localStorage.removeItem(STORE_KEY); localStorage.removeItem(BACKUP_KEY); }
+  if (SANDBOX && /[?&]fresh\b/.test(location.search)) {
+    localStorage.removeItem(STORE_KEY);
+    localStorage.removeItem(BACKUP_KEY);
+    clearReviewDraft();
+  }
   loadState();
   clearExpiredEduTasks();
   loadReadingPlaces();

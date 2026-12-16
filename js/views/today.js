@@ -311,6 +311,7 @@ function dailySchedule(today, slot) {
     </div>
     <div class="schedule-actions">
       <a href="#/calendar/${selected}">${icon('calendar',16)}Open day</a>
+      <a href="#/calendar/agenda/${selected}">Agenda</a>
       <a href="#/calendar/month/${selected}">Month view${icon('right',15)}</a>
     </div>
   </section>`;
@@ -363,16 +364,75 @@ function campusSky(phase) {
   <button type="button" data-act="toggle-sky" class="pause-sky" title="${paused?'Play scenery':'Pause scenery'}" aria-label="${paused?'Play scenery':'Pause scenery'}">${icon(paused?'play':'pause',15)}</button>`;
 }
 
+// The defaults match the original four tools. Keep layout preferences on this device.
+const DAY_TOOL_KEY = STORE_KEY + '.day-tools';
+const DEFAULT_DAY_TOOLS = ['schedule', 'focus', 'cards', 'bag'];
+const DAY_TOOLS = [
+  ['schedule', 'Schedule', 'calendar'], ['focus', 'Focus', 'timer'],
+  ['cards', 'Flashcards', 'cards'], ['bag', 'School bag', 'bag'],
+  ['task', 'Add task', 'plus'], ['note', 'New note', 'pen'],
+  ['agenda', 'Agenda', 'list'], ['tomorrow', 'Tomorrow', 'sun'],
+  ['notes', 'Notebook', 'note'], ['queue', 'Study queue', 'queue'],
+  ['links', 'Study links', 'link'], ['exams', 'Exams', 'exam'],
+  ['bells', 'My day', 'bell'], ['review', 'Day review', 'moon'],
+];
+let dayTools = readDayTools();
+function readDayTools() {
+  try {
+    const keys = !PREVIEW && JSON.parse(localStorage.getItem(DAY_TOOL_KEY));
+    if (Array.isArray(keys) && keys.length === 4 && new Set(keys).size === 4 &&
+        keys.every(key => DAY_TOOLS.some(tool => tool[0] === key))) return keys;
+  } catch { /* A blocked or damaged preference should leave Today usable. */ }
+  return DEFAULT_DAY_TOOLS.slice();
+}
+
 function todayShortcuts(agenda, slot, focus, goal) {
-  const due = dueCount(), bag = bagDay(schoolBagDate());
-  const pending = agenda.filter(a=>!a.done && toMin(a.end)>slot.now).length;
-  return html`<div class="jump-row quick-day">
-    <button data-act="today-schedule">${icon('calendar',20)}<div>Schedule<small>${pending ? pending+' left' : agenda.length ? 'All clear' : 'Plan day'}</small></div></button>
-    <button data-act="go" data-to="focus">${icon('timer',20)}<div>Focus<small>${focus>=goal?'Goal met':focus+' / '+goal+'m'}</small></div></button>
-    ${due ? html`<button data-act="study" data-deck="" data-limit="5" aria-label="Review ${nt(Math.min(due,5),'card','cards')} of ${due} due">${icon('cards',20)}<div>${nt(Math.min(due,5),'card','cards')}<small>${due} due</small></div></button>` :
-      state.cards.length ? html`<button data-act="quiz-start">${icon('zap',20)}<div>Quiz<small>Practise</small></div></button>` :
-      html`<button data-act="new-card">${icon('cards',20)}<div>New card<small>Flashcards</small></div></button>`}
-    <button data-act="go" data-to="bag">${icon('bag',20)}<div>School bag<small>${bag.list.length ? bag.done+'/'+bag.list.length+' packed' : 'Add items'}</small></div></button>
+  const today = todayStr();
+  const tool = key => {
+    const [, name, glyph] = DAY_TOOLS.find(row => row[0] === key);
+    const button = (action, detail, label = name, ic = glyph) => html`<button data-key="tool-${key}" ${action}>
+      ${icon(ic,20)}<div>${label}<small>${detail}</small></div></button>`;
+    switch (key) {
+      case 'schedule': {
+        const pending = agenda.filter(a => !a.done && toMin(a.end) > slot.now).length;
+        return button(html`data-act="today-schedule"`, pending ? pending+' left' : agenda.length ? 'All clear' : 'Plan day');
+      }
+      case 'focus':
+        return button(html`data-act="go" data-to="focus"`, Timer.active() ? (state.timer.status === 'paused' ? 'Paused' : Timer.isFocus() ? 'In session' : 'On break') : focus >= goal ? 'Goal met' : focus+' / '+goal+'m');
+      case 'cards': {
+        const draft = typeof reviewDraft === 'function' && reviewDraft();
+        if (draft) return button(html`data-act="study-resume" aria-label="Resume flashcards, ${draft.queue.length} left"`, draft.queue.length+' left', 'Resume');
+        const due = dueCount(), count = nt(Math.min(due,5),'card','cards');
+        if (due) return button(html`data-act="study" data-deck="" data-limit="5" aria-label="Review ${count} of ${due} due"`, due+' due', count);
+        return state.cards.length ? button(html`data-act="quiz-start"`, 'Practise', 'Quiz', 'zap')
+          : button(html`data-act="new-card"`, 'Flashcards', 'New card');
+      }
+      case 'bag': {
+        const bag = bagDay(schoolBagDate());
+        return button(html`data-act="go" data-to="bag"`, bag.list.length ? bag.done+'/'+bag.list.length+' packed' : 'Add items');
+      }
+      case 'task': return button(html`data-act="quick-add"`, 'Homework');
+      case 'note': return button(html`data-act="new-note"`, 'Write now');
+      case 'agenda': return button(html`data-act="go" data-to="calendar/agenda/${today}"`, 'Next 7 days');
+      case 'tomorrow': {
+        const date = addDays(today,1);
+        const count = state.tasks.filter(x => isOpen(x) && x.due === date).length;
+        return button(html`data-act="go" data-to="calendar/agenda/${date}"`, count ? count+' due' : fmtDate(date,'wd')+' '+pd(date).getDate());
+      }
+      case 'notes': return button(html`data-act="go" data-to="notes"`, nt(state.notes.length,'note','notes'));
+      case 'queue': return button(html`data-act="edit-queue"`, focusQueue().length+' queued');
+      case 'links': return button(html`data-act="go" data-to="bag/links"`, state.resources.length+' saved');
+      case 'exams': {
+        const exam = upcomingExams()[0];
+        return button(html`data-act="go" data-to="exams"`, exam ? daysAway(diffDays(exam.date,today)) : 'Plan exam');
+      }
+      case 'bells': return button(html`data-act="go" data-to="day/bells"`, 'Lessons');
+      case 'review': return button(html`data-act="go" data-to="day/review"`, 'Wrap up');
+    }
+  };
+  return html`<div class="jump-row quick-day" role="group" aria-label="Today’s shortcuts">
+    ${dayTools.map(tool)}
+    <button class="edit-day-tools" data-act="edit-day-tools" title="Customize Today’s shortcuts" aria-label="Customize Today’s shortcuts">${icon('settings',17)}</button>
   </div>`;
 }
 

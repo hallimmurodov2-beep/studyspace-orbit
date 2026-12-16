@@ -64,3 +64,11 @@
   .capture-preview { padding-block: 9px; min-height: 70px; }
   .capture-preview .parsed { padding-top: 3px; }
 }
+@media (max-width: 420px) {
+  .capture .modal-foot { gap: 6px; padding-inline: 12px; }
+  .capture .modal-foot .btn { font-size: 13px; padding-inline: 10px; min-height: 42px; }
+}
+@media (max-width: 350px) {
+  .capture .modal-foot .btn { padding-inline: 8px; }
+  .capture .modal-foot .primary .ic { display: none; }
+}

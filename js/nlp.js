@@ -37,16 +37,22 @@ function parseQuick(input) {
   take(/\sp([1-3])(?=\s)/i, (m, p) => { out.priority = 4 - +p; });
   take(/\s#([\p{L}\d_-]+)/u, (m, tag) => { const sub = findSubjectByText(tag); if (!sub) return false; out.subjectId = sub.id; });
 
+  take(/\s(\d+)h(\d{1,2})m(?=\s)/i, (m, h, min) => { out.est = +h * 60 + (+min); });
   take(/\s(\d+(?:[.,]\d+)?)\s?(?:h|hr|hrs|hours?)(?=\s)/i, (m, n) => { out.est += Math.round(parseFloat(n.replace(',', '.')) * 60); });
   take(/\s(\d+)\s?(?:m|min|mins|minutes?)(?=\s)/i, (m, n) => { out.est += +n; });
 
   let nextClass = false;
   take(/\s(?:for |by )?(?:the )?next (?:class|lesson)(?=\s)/i, () => { nextClass = true; });
   take(/\s(?:every day|everyday|daily)(?=\s)/i, () => { out.repeat = 'daily'; });
+  take(/\s(?:every weekday|weekdays)(?=\s)/i, () => { out.repeat = 'weekdays'; });
+  take(/\s(?:every (?:other|2) weeks?|biweekly)(?=\s)/i, () => { out.repeat = 'biweekly'; });
   take(/\s(?:every week|weekly)(?=\s)/i, () => { out.repeat = 'weekly'; });
   take(/\s(?:every month|monthly)(?=\s)/i, () => { out.repeat = 'monthly'; });
 
   const setDue = d => { if (!d || out.due) return false; out.due = d; };
+  take(new RegExp(`\\s${PRE}(\\d{4}-\\d{2}-\\d{2})(?=\\s)`), (m, date) =>
+    setDue(isYmd(date) && ymd(pd(date)) === date ? date : ''));
+  take(new RegExp(`\\s${PRE}(?:the )?next school day(?=\\s)`, 'i'), () => setDue(nextSchoolDay(today)));
   take(new RegExp(`\\s${PRE}(?:day after tomorrow)(?=\\s)`, 'i'), () => setDue(addDays(today, 2)));
   take(new RegExp(`\\s${PRE}(?:today|tod|tonight)(?=\\s)`, 'i'), () => setDue(today));
   take(new RegExp(`\\s${PRE}(?:tomorrow|tmrw|tmr|tom)(?=\\s)`, 'i'), () => setDue(addDays(today, 1)));

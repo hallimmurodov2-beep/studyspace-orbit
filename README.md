@@ -8,6 +8,15 @@ Orbit saves your planner in your browser. If you connect your student account, t
 Open the site, then use your browser's "Add to Home Screen" / "Install" to keep it like an app. It works offline
 after the first visit.
 
+## Orbit 7.1
+
+- **Today** lets you choose four shortcuts from 14 tools. Use the sliders beside the shortcuts, or open **Settings → Appearance**. Changes stay on this device. Try Agenda, Add task, Flashcards and New note for a busy school day.
+- [Try the seven-day Agenda](https://hallimmurodov2-beep.github.io/studyspace-orbit/?preview&from=welcome#/calendar/agenda) in the sample planner. Jump to any day, filter by **Due & exams**, complete homework, or add plans for a specific date. The agenda accounts for school holidays, room changes and substitutions.
+- **Search** shows up to four recent items from the current day in this tab. Clear the list at any time. Find classes coming up this week by subject, teacher or room. Use **Ctrl/⌘ K** to search.
+- **New → Task** accepts a pasted homework list with a preview. **Add & next** (Ctrl/⌘ Enter) saves a task and keeps its subject and date for the next one. Try “Physics lab next school day 1h15m” or “Read every weekday”.
+- **Notebook** can copy a note or duplicate a checklist with the boxes unchecked. Select text in the editor and choose **+ Task** to make an assignment. With no selection it uses the current line.
+- Pause or resume a running timer from the sidebar or top bar. After rating at least one flashcard, you can resume the latest interrupted round from **Flashcards** or the Today shortcut on this device until the end of the day. Previous ratings stay saved.
+
 ## Orbit 7.0
 
 - [Explore a sample school day](https://hallimmurodov2-beep.github.io/studyspace-orbit/?preview&from=welcome#/today). Follow seven stops from Today to Insights, or try any tool. Changes in the sample reset when you reload.

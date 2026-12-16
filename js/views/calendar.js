@@ -1,5 +1,5 @@
 'use strict';
-/* ───────────── Calendar: month, week time-grid, drag to plan, auto-planner ───────────── */
+/* ───────────── Calendar: agenda, month, week time-grid, drag to plan, auto-planner ───────────── */
 
 const HOUR_H = 54, SNAP = 15;
 const calSpan = () => (innerWidth < 640 || ui.cal.single ? 1 : innerWidth < 1000 ? 3 : 7);
@@ -166,6 +166,153 @@ function monthView(model, today) {
   </div>`;
 }
 
+/* The agenda starts on the chosen date, even in the middle of a school week.
+   A booked work session takes the place of an untimed plan, never a deadline. */
+function calendarAgenda(anchor) {
+  const tasks = openTasks();
+  const dates = Array.from({length:7}, (_,i) => addDays(anchor,i)).filter(validCalendarDate);
+  const days = dates.map(date => {
+    const exams = state.exams.filter(e => e.date === date);
+    const blocks = eventsOn(date);
+    const booked = new Set(blocks.filter(b => !b.done).map(b => b.taskId));
+    const due = sortTasks(tasks.filter(x => x.due === date));
+    const planned = sortTasks(tasks.filter(x => x.planned === date && x.due !== date && !booked.has(x.id)));
+    const minutes = sum(blocks,b => Math.max(0,toMin(b.end)-toMin(b.start)));
+    return {date, exams, blocks, due, planned, minutes, lessons:lessonsOn(date), off:dayOff(date), cancelled:cancelledOn(date)};
+  });
+  return {days, tasks:sum(days,d => d.due.length), exams:sum(days,d => d.exams.length), minutes:sum(days,d => d.minutes)};
+}
+
+function agendaRange(start, end) {
+  const withYear = date => fmtDate(date,{day:'numeric',month:'short',year:'numeric'}).replaceAll(' ','\u00a0');
+  if (start === end) return withYear(end);
+  if (start.slice(0,4) !== end.slice(0,4)) return withYear(start)+' – '+withYear(end);
+  return (start.slice(0,7) === end.slice(0,7) ? pd(start).getDate() : fmtDate(start))+'–'+withYear(end);
+}
+
+function agendaDay(day, today, deadlines) {
+  const {date, off, lessons, blocks, exams, cancelled, due, planned} = day;
+  const title = fmtDate(date,'long');
+  const heading = date === today ? 'Today' : date === addDays(today,1) ? 'Tomorrow' : fmtDate(date,'wdlong');
+  const now = date === today ? nowMin() : -1;
+  const task = x => ({
+    item:x, action:'open-task', label:x.due === date ? 'Due' : 'Plan', title:x.title,
+    meta:[subjName(x.subjectId), x.est && fmtDur(x.est), x.due && x.due !== date && 'Due '+fmtDate(x.due), isOverdue(x) && 'Overdue'],
+  });
+  // A timed exam can replace a class. Show one time slot with its actual room
+  // and let the student reach both the exam and the dated class sheet.
+  const rows = [
+    ...due.map(task),
+    ...exams.map(e => {
+      const lesson = lessons.find(l => l.exam === e), room = e.room || lesson?.room;
+      return {item:e, action:'jump-exam', lesson, start:e.time, end:lesson?.end, label:'Exam', title:e.title, glyph:'exam',
+        meta:[e.time && 'Exam', subjName(e.subjectId), room && 'Room '+room, lesson?.was && 'Replaces '+subjName(lesson.was)]};
+    }),
+  ];
+  if (!deadlines) rows.push(
+    ...planned.map(task),
+    ...lessons.filter(l => !l.exam).map(l => ({
+      item:l, action:'open-class', start:l.start, end:l.end, title:subjName(l.subjectId) || 'Class',
+      meta:[l.room ? 'Room '+l.room : 'Class', l.was && 'Replaces '+subjName(l.was)],
+    })),
+    ...blocks.map(b => {
+      const linked = byId(state.tasks,b.taskId);
+      const subjectId = b.subjectId || linked?.subjectId;
+      return {item:b, action:'edit-event', start:b.start, end:b.end, title:b.title || linked?.title || subjName(subjectId) || 'Study block',
+        glyph:b.done ? 'check' : 'timer', meta:['Study block',subjName(subjectId),b.done && 'Done']};
+    }),
+  );
+  rows.sort((a,b) => (a.start || '').localeCompare(b.start || ''));
+  return html`<section class="card agenda-day" id="agenda-${date}" aria-labelledby="agenda-title-${date}">
+    <div class="agenda-head">
+      <h3 id="agenda-title-${date}">
+        <button type="button" data-act="cal-view" data-view="single" data-date="${date}" aria-label="View day, ${title}" title="View day">
+          <span>${heading}<small>${fmtDate(date)}</small></span>${icon('right',16)}
+        </button>
+      </h3>
+      <a href="#/bag/${date}" title="Pack bag" aria-label="Pack bag for ${title}">${icon('bag',17)}<span>Pack bag</span></a>
+      <button class="btn sm soft" type="button" data-act="month-add" data-date="${date}" aria-label="Add to ${title}" aria-haspopup="menu">${icon('plus',16)}Add</button>
+    </div>
+    ${off ? html`<div class="agenda-change">${icon('sun',16)}${off.name || 'No school'}</div>` : ''}
+    ${!deadlines && cancelled.length ? html`<div class="agenda-change">${icon('bell',16)}
+      <span>Cancelled · ${cancelled.map(l => subjName(l.subjectId) || 'Class').join(', ')}</span>
+      <button class="linkbtn" data-act="diary-restore" data-date="${date}" aria-label="Restore cancelled classes on ${title}">Restore</button></div>` : ''}
+    ${rows.map(({item, action, start, end, title, meta, label, glyph, lesson}) => {
+      const active = start && end && !item.done && toMin(start) <= now && now < toMin(end);
+      return html`<div class="agenda-row ${active ? 'live' : ''}" data-key="ag-${date}-${action}-${item.id}" data-kind="${action}" style="--c:${subjColor(item.subjectId)}">
+        <button type="button" class="agenda-main" data-act="${action}" data-date="${date}" data-id="${item.id}">
+          <span class="agenda-hour num">${start || label}${end ? html`<small>${end}</small>` : ''}</span>
+          <span class="agenda-glyph">${icon(glyph || subjectOf(item.subjectId)?.icon || 'book',17)}</span>
+          <span class="agenda-copy"><b>${title}</b><small>${[active && 'Now',...meta].filter(Boolean).join(' · ')}</small></span>
+          ${action !== 'open-task' && !lesson ? icon('right',16) : ''}
+        </button>
+        ${action === 'open-task' ? html`<button type="button" class="agenda-complete" data-act="toggle-task" data-id="${item.id}" aria-label="Complete ${title}" title="Complete task">
+          <span class="check p${item.priority}">${icon('check',13)}</span></button>` : ''}
+        ${lesson ? html`<button type="button" class="btn icon ghost" data-act="open-class" data-date="${date}" data-id="${lesson.id}" aria-label="Class details, ${subjName(lesson.subjectId)} at ${start}" title="Class details">${icon('book',16)}</button>` : ''}
+      </div>`;
+    })}
+    ${!rows.length ? html`<p class="agenda-empty">${deadlines ? 'No deadlines or exams' : 'Nothing scheduled'}</p>` : ''}
+  </section>`;
+}
+
+function agendaView({days}, today) {
+  const deadlines = !!ui.cal.deadlines;
+  return html`<div class="cal-agenda">
+    <nav class="card agenda-index" aria-label="Agenda">
+      <div class="agenda-filters" role="group" aria-label="Show in agenda">
+        <button type="button" data-act="agenda-filter" data-scope="all" aria-pressed="${String(!deadlines)}">All</button>
+        <button type="button" data-act="agenda-filter" data-scope="due" aria-pressed="${String(deadlines)}">Due &amp; exams</button>
+      </div>
+      <div class="agenda-dates">${days.map(({date,due,exams,minutes,lessons,planned,off}) => {
+        const summary = [due.length && due.length+' due', exams.length && nt(exams.length,'exam','exams')].filter(Boolean).join(' · ');
+        const other = [lessons.length && nt(lessons.length,'class','classes'), minutes && fmtDur(minutes)+' booked'].filter(Boolean).join(' · ');
+        const fallback = planned.length ? planned.length+' planned' : off ? 'No school' : 'Nothing scheduled';
+        const info = summary || (deadlines ? 'No deadlines' : other || fallback);
+        return html`<button type="button" data-act="agenda-jump" data-date="${date}" aria-controls="agenda-${date}"
+          aria-label="Jump to ${fmtDate(date,'long')}, ${info}" ${date === today ? raw('aria-current="date"') : ''}>
+          <span class="agenda-number num">${pd(date).getDate()}</span>
+          <span class="agenda-weekday">${fmtDate(date,'wdlong')}</span><span class="agenda-abbr">${fmtDate(date,'wd')}</span>
+          <small>${info}</small>
+          <span class="agenda-dots" aria-hidden="true">${due.length ? html`<i></i>` : ''}${exams.length ? html`<i class="exam"></i>` : ''}</span>
+        </button>`;
+      })}</div>
+    </nav>
+    <div class="agenda-days">${days.map(day => agendaDay(day,today,deadlines))}</div>
+  </div>`;
+}
+
+// The top date follows the list. Near the end, several dates can fit on
+// screen at once, so favour the one the student deliberately jumped to.
+function markAgendaDate() {
+  const index = $('.agenda-index');
+  if (!index) return;
+  const top = Math.max($('.topbar').getBoundingClientRect().bottom,
+    index.offsetWidth === index.parentElement.clientWidth ? index.getBoundingClientRect().bottom : 0);
+  const days = $$('.agenda-day');
+  const focused = document.activeElement?.closest('.agenda-head h3')?.getBoundingClientRect();
+  const current = focused && focused.top >= top && focused.bottom <= innerHeight
+    ? document.activeElement.closest('.agenda-day')
+    : days.find(day => day.getBoundingClientRect().bottom > top + 40);
+  for (const button of $$('[data-act=agenda-jump]',index)) {
+    button.toggleAttribute('data-reading', button.getAttribute('aria-controls') === current?.id);
+  }
+}
+window.addEventListener('scroll', () => {
+  if (route.view === 'calendar' && ui.cal.agenda) markAgendaDate();
+}, {passive:true});
+
+ACT['agenda-filter'] = el => {
+  setUI(u => { u.cal.deadlines = el.dataset.scope === 'due'; });
+  const agenda = $('.cal-agenda');
+  if (agenda.getBoundingClientRect().top < 0) agenda.scrollIntoView({block:'start'});
+};
+ACT['agenda-jump'] = el => {
+  const section = document.getElementById(el.getAttribute('aria-controls'));
+  $('h3 button',section).focus({preventScroll:true});
+  markAgendaDate();
+  section.scrollIntoView({block:'start',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth'});
+};
+
 ACT['cal-exam'] = el => showExam(el.dataset.exam);
 ACT['month-add'] = el => {
   const date = el.dataset.date;
@@ -187,12 +334,14 @@ function moveCalendar(date, view, preferredDay) {
   cal.monthStep = preferredDay ? {date,preferredDay} : null;
   if (date !== undefined) cal.anchor = date;
   if (view) {
+    cal.agenda = view === 'agenda';
+    if (!cal.agenda) cal.deadlines = false;
     cal.month = view === 'month';
     cal.single = view === 'single';
   }
   const anchor = cal.anchor || todayStr();
-  const arg = cal.month ? 'month/' + anchor : cal.single || innerWidth < 640 ? anchor : '';
-  if (route.view === 'calendar' && (cal.month || route.arg) && arg !== route.arg) {
+  const arg = cal.agenda ? 'agenda/' + anchor : cal.month ? 'month/' + anchor : cal.single || innerWidth < 640 ? anchor : '';
+  if (route.view === 'calendar' && (cal.agenda || cal.month || route.arg) && arg !== route.arg) {
     try {
       history.replaceState(history.state,'','#/calendar' + (arg ? '/' + arg : ''));
       route.arg = arg;
@@ -251,24 +400,29 @@ ACT['cal-jump'] = () => {
 
 VIEWS.calendar = {
   title: 'Calendar', icon: 'calendar',
+  after() { if (ui.cal.agenda) markAgendaDate(); },
   render() {
     const span = calSpan(), today = todayStr();
     const anchor = ui.cal.anchor || today;
     const month = ui.cal.month ? calendarMonth(anchor) : null;
-    const start = span === 7 ? weekStart(anchor) : anchor;
+    const agenda = ui.cal.agenda ? calendarAgenda(anchor) : null;
+    const overview = agenda || month;
+    const start = span === 7 && !agenda ? weekStart(anchor) : anchor;
     const days = Array.from({ length: span }, (_, i) => addDays(start, i));
     const h0 = calStartHour(), h1 = calEndHour();
     const hours = Array.from({ length: h1 - h0 }, (_, i) => h0 + i);
     const ws = weekStart(anchor), week = Array.from({ length: 7 }, (_, i) => addDays(ws, i));
-    const planned = sum(week, d => sum(eventsOn(d), e => toMin(e.end) - toMin(e.start)));
-    const last = days[span - 1];
-    const title = month ? fmtDate(anchor,'month') : start.slice(0, 7) === last.slice(0, 7) ? fmtDate(start, 'month') :
+    const planned = !overview && sum(week, d => sum(eventsOn(d), e => toMin(e.end) - toMin(e.start)));
+    const last = agenda ? agenda.days.at(-1).date : days[span - 1];
+    const sameMonth = start.slice(0, 7) === last.slice(0, 7);
+    const title = agenda ? agendaRange(start,last) :
+      month ? fmtDate(anchor,'month') : sameMonth ? fmtDate(start, 'month') :
       `${fmtDate(start, 'mon')}${start.slice(0, 4) !== last.slice(0, 4) ? ' ' + start.slice(0, 4) : ''} – ${fmtDate(last, { month: 'short', year: 'numeric' })}`;
-    const unscheduled = filterTasks('unscheduled').length;
-    const summary = month ? [nt(month.exams,'exam','exams'),nt(month.tasks,'task due','tasks due'),fmtDur(month.minutes)+' booked'].join(' · ')
+    const unscheduled = !overview && filterTasks('unscheduled').length;
+    const summary = overview ? [nt(overview.exams,'exam','exams'),nt(overview.tasks,'task due','tasks due'),fmtDur(overview.minutes)+' booked'].join(' · ')
       : html`${fmtDur(planned)} planned ${ws === weekStart(today) ? 'this week' : 'for the week'}${unscheduled ? html` · <a class="linkbtn" href="#/tasks/unscheduled">${nt(unscheduled, 'unscheduled task', 'unscheduled tasks')}</a>` : ''}`;
-    const modes = [['single','Day'], ...(innerWidth >= 640 ? [['range',innerWidth < 1000 ? '3 days' : 'Week']] : []), ['month','Month']];
-    const mode = month ? 'month' : span === 1 ? 'single' : 'range';
+    const modes = [['single','Day'], ...(innerWidth >= 640 ? [['range',innerWidth < 1000 ? '3 days' : 'Week']] : []), ['month','Month'], ['agenda','Agenda']];
+    const mode = agenda ? 'agenda' : month ? 'month' : span === 1 ? 'single' : 'range';
     return html`
     <div class="page-head">
       <div><h1 class="h1">${t('Calendar')}</h1><div class="sub">${summary}</div></div>
@@ -290,7 +444,7 @@ VIEWS.calendar = {
         ${modes.map(([key,name]) => html`<button data-act="cal-view" data-view="${key}" class="${mode === key ? 'on' : ''}" aria-pressed="${String(mode === key)}">${name}</button>`)}
       </div>
     </div>
-    ${month ? monthView(month,today) : html`
+    ${agenda ? agendaView(agenda,today) : month ? monthView(month,today) : html`
     ${span < 7 ? html`<div class="weekstrip" role="group" aria-label="Days of the week">${week.map(d => html`<button class="${days.includes(d) ? 'on' : ''} ${d === today ? 'today' : ''}" data-act="cal-day" data-date="${d}" aria-pressed="${String(days.includes(d))}" aria-label="${fmtDate(d, 'long')}"><span>${wdName(dow(d), 'short')}</span><b>${pd(d).getDate()}</b>${agendaOn(d).length ? html`<i></i>` : ''}</button>`)}</div>` : ''}
     <div class="card cal ${span === 7 ? 'cal-week' : ''}" style="--cols:${span};--hour:${HOUR_H}px">
       <div class="cal-head">
@@ -316,7 +470,7 @@ VIEWS.calendar = {
 ACT['cal-nav'] = el => {
   const d = +el.dataset.d, date = ui.cal.anchor || todayStr();
   if (!d) { moveCalendar(''); return; }
-  if (!ui.cal.month) { moveCalendar(addDays(date,d*calSpan())); return; }
+  if (!ui.cal.month) { moveCalendar(addDays(date,d*(ui.cal.agenda ? 7 : calSpan()))); return; }
   // 31 January → 28 February → 31 March, until a day is explicitly chosen.
   const preferred = ui.cal.monthStep?.date === date ? ui.cal.monthStep.preferredDay : pd(date).getDate();
   moveCalendar(shiftCalMonth(date,d,preferred), undefined, preferred);
@@ -335,7 +489,7 @@ ACT['cal-more-due'] = el => setUI(u => {
   const dates = u.cal.expandedDue, date = el.dataset.date;
   if (dates.has(date)) dates.delete(date); else dates.add(date);
 });
-ACT['new-event'] = () => openEventModal(route.view === 'calendar' && (ui.cal.month || calSpan() === 1) ? { date: ui.cal.anchor } : {});
+ACT['new-event'] = () => openEventModal(route.view === 'calendar' && (ui.cal.agenda || ui.cal.month || calSpan() === 1) ? { date: ui.cal.anchor } : {});
 ACT['auto-plan'] = () => openAutoPlan();
 ACT['edit-event'] = el => { if (_calSuppress) return; const ev = byId(state.events, el.dataset.id); if (ev) openEventModal(ev); };
 ACT['edit-lesson'] = el => {

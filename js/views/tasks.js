@@ -793,6 +793,8 @@ function assignmentList(text, scope = {}) {
     const task = parseQuick(source);
     task.subjectId ||= scope.subject || '';
     task.due ||= scope.due || '';
+    task.est ||= Number(scope.est) || 0;
+    task.priority ||= Number(scope.priority) || 0;
     task.examId = scope.exam || '';
     task.projectId = scope.project || '';
     const id = key(task);
@@ -802,7 +804,7 @@ function assignmentList(text, scope = {}) {
   });
 }
 
-function openAssignmentList(scope, initial = '') {
+function openAssignmentList(scope, initial = '', onAdded) {
   const target = byId(state.exams, scope.exam) || byId(state.projects, scope.project) || subjectOf(scope.subject);
   let preview;
   function render(form) {
@@ -839,6 +841,7 @@ function openAssignmentList(scope, initial = '') {
       if (!additions.length) return false;
       commit(s => { s.tasks.push(...additions); });
       toastUndo(nt(additions.length, 'task', 'tasks') + ' added');
+      if (onAdded) onAdded();
     },
   });
 }

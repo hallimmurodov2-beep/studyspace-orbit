@@ -236,8 +236,9 @@ function noteEditor(n) {
       ${editing ? html`
         <input class="nb-title" data-key="nb-title" data-input="note-field" data-keydown="note-field" data-field="title" aria-label="Note title" data-id="${n.id}" value="${n.title}" placeholder="Untitled note" maxlength="180" autocomplete="off">
         <div class="nb-templates" ${n.body ? raw('hidden') : ''}>${Object.entries(noteTemplates).map(([k,[name]]) => html`<button class="btn sm soft" data-act="note-template" data-id="${n.id}" data-template="${k}">${icon('plus',14)}${name}</button>`)}</div>
-        <div class="nb-format" role="group" aria-label="Insert Markdown">
+        <div class="nb-format" role="group" aria-label="Note tools">
           ${[['heading','Heading','H'],['bold','Bold','B'],['list','List',icon('list',17)],['check','Checklist',icon('tasks',16)],['pair','Flashcard pair',html`${icon('cards',14)}Q&A`]].map(([key,label,content]) => html`<button type="button" data-act="note-format" data-format="${key}" title="${label}" aria-label="${label}">${content}</button>`)}
+          <button type="button" data-act="note-to-task" title="Make a task from the selection or current line" aria-label="Task from text, using the selection or current line">${icon('plus',15)}Task <span>from text</span></button>
         </div>
         <textarea class="nb-write" data-key="nb-write" aria-label="Note text" data-input="note-field" data-keydown="note-field" data-field="body" data-id="${n.id}" placeholder="Start writing…&#10;&#10;Use the checklist button to plan tasks.&#10;Write term :: definition for flashcards.">${n.body}</textarea>`
         : html`<h2 class="nb-title">${noteName(n)}</h2>
@@ -289,7 +290,10 @@ VIEWS.notes = {
   },
   after() {
     if (notebook.focus && notebook.editing === $('.nb-sheet')?.dataset.note) {
-      $('[data-input="note-field"][data-field="' + notebook.focus + '"]')?.focus({ preventScroll: true });
+      const rename = notebook.focus === 'rename';
+      const field = $('[data-input="note-field"][data-field="' + (rename ? 'title' : notebook.focus) + '"]');
+      field?.focus({ preventScroll: true });
+      if (rename) field?.select();
       notebook.focus = '';
     }
   },
@@ -412,6 +416,18 @@ function insertNoteMarkup(editor, type) {
   editor.setSelectionRange(pos, pos + content.length);
 }
 ACT['note-format'] = el => insertNoteMarkup($('.nb-write'), el.dataset.format);
+ACT['note-to-task'] = () => {
+  const editor = $('.nb-write');
+  if (!editor) return;
+  const { value, selectionStart:start, selectionEnd:end } = editor;
+  const next = value.indexOf('\n',end);
+  const text = start !== end ? value.slice(start,end) :
+    value.slice(value.slice(0,start).lastIndexOf('\n') + 1, next < 0 ? value.length : next);
+  const title = text.split('\n').map(line => line.trim().replace(/^(?:[-*]\s+(?:\[[ xX]\]\s*)?|#{1,3}\s+|>\s+)/,'')).join(' ').trim();
+  // Quick add restores its trigger on close. Resume writing where the cursor was.
+  editor.focus({ preventScroll:true });
+  openQuickAdd(title, { subjectId: $('.nb-subject select').value });
+};
 ON.change['note-subject'] = el => changeNote(el.dataset.id, { subjectId: el.value });
 ACT['note-template'] = el => {
   const text = noteTemplates[el.dataset.template][1];
@@ -440,14 +456,45 @@ ACT['note-check'] = el => {
     else toggleTask(task.id,false);
   } else changeNote(note.id, { body: noteCheckBody(note.body,[row],!row.done) });
 };
+async function copyNote(note) {
+  const text = noteName(note) + (note.body ? '\n\n' + note.body : '');
+  try {
+    await navigator.clipboard.writeText(text);
+    toast('Note copied');
+  } catch {
+    if ($('.nb-sheet')?.dataset.note !== note.id) return;
+    openModal({
+      title: 'Copy note',
+      body: html`<p class="muted">Use your device’s Copy command on the selected text.</p>
+        <textarea class="input" rows="9" aria-label="Note to copy" readonly>${text}</textarea>`,
+      foot: html`<button type="button" class="btn primary" data-close>Done</button>`,
+    });
+  }
+}
+function duplicateNote(note, reset = false) {
+  // A fresh identity keeps task links, class notes and Focus scratchpads separate.
+  const copy = {
+    id: uid(), title: 'Copy of ' + noteName(note).slice(0,172).replace(/[\uD800-\uDBFF]$/,''), subjectId: note.subjectId || '', projectId: '',
+    body: reset ? noteCheckBody(note.body, noteChecklist(note.body), false) : note.body || '',
+    pinned: false, updatedAt: Date.now(),
+  };
+  commit(s => s.notes.push(copy));
+  Object.assign(notebook, { editing:copy.id, draft:null, focus:'rename' });
+  go(noteRoute(copy.id));
+}
 ACT['note-menu'] = el => {
   const note = byId(state.notes, el.dataset.id);
   if (!note) return;
   openMenu(el, [
+    { icon:'note', label:'Copy note', fn: () => copyNote(note) },
+    { icon:'layers', label:'Duplicate note', fn: () => duplicateNote(note) },
+    ...(noteChecklist(note.body).some(item=>item.done)
+      ? [{ icon:'reset', label:'Duplicate and uncheck', fn: () => duplicateNote(note,true) }] : []),
     { icon:'download', label:'Download Markdown', fn: () => {
       const filename = noteName(note).replace(/[^\p{L}\p{N} _-]/gu,'').slice(0,80).trim() || 'Note';
       downloadFile(filename + '.md', '# ' + noteName(note) + '\n\n' + note.body, 'text/markdown');
     } },
+    '-',
     { icon:'trash', label:'Delete note', danger:true, fn: () => {
       const index = state.notes.indexOf(note);
       if (index < 0) return;

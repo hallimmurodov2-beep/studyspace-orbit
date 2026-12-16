@@ -1,5 +1,5 @@
 /* Studyspace Orbit — versioned offline app shell. */
-const CACHE = 'studyspace-orbit-v48';
+const CACHE = 'studyspace-orbit-v49';
 const ASSETS = [
   'index.html', 'manifest.webmanifest',
   'css/app.css', 'css/views.css', 'css/today-update.css', 'css/exams-update.css', 'css/card-practice.css', 'css/diary-week.css', 'css/grade-plan.css',
@@ -7,6 +7,7 @@ const ASSETS = [
   'css/workspace.css', 'css/capture.css', 'css/organize.css', 'css/quiz.css', 'css/notebook.css', 'icons/study-desk.svg',
   'css/month.css', 'css/focus-space.css', 'css/campus.css', 'css/studio.css',
   'css/observatory.css', 'css/observatory-focus.css', 'css/observatory-cards.css', 'css/observatory-progress.css', 'css/observatory-gaps.css',
+  'css/agenda.css', 'css/resume-review.css', 'css/shortcuts.css',
   'icons/aurora.webp', 'icons/satchel.webp', 'icons/summit.webp', 'icons/campus.webp', 'icons/reading-room.webp', 'icons/library.webp',
   'css/welcome.css', 'icons/observatory.webp', 'css/lesson.css', 'css/horizon.css', 'js/views/schoolday.js', 'js/views/queue.js', 'icons/harbour.svg',
   'js/views/bag.js', 'icons/valley.svg',

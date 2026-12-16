@@ -353,7 +353,7 @@ function openRevisionPlan(exam, refreshed = false, unchecked = new Set()) {
         const button = event.target.closest('[data-calendar-date]');
         if (!button) return;
         closeModal(modal);
-        ui.cal.month = false;
+        ui.cal.deadlines = ui.cal.agenda = ui.cal.month = false;
         ui.cal.anchor = button.dataset.calendarDate;
         go('calendar');
       });
