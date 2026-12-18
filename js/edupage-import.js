@@ -5,11 +5,11 @@
 const EDU_SCIENCE = new Set(['phy', 'ast', 'che', 'bio', 'geo', 'alg']);
 const EDU_GRADES = new Set([...EDU_SCIENCE, 'rus', 'lit']);
 const EDU_NAMES = {
-  phy: ['phy', 'phys', 'физ', 'физика'], ast: ['astr', 'astro', 'астр', 'астрономия', 'нуҷум', 'ситорашиносӣ'],
+  phy: ['phy', 'phys', 'физ', 'физика'], ast: ['astranomy', 'astr', 'astro', 'астр', 'астрономия', 'нуҷум', 'ситорашиносӣ'],
   che: ['chem', 'хим', 'химия', 'кимиё'], bio: ['bio', 'biol', 'биол', 'биология', 'зистшиносӣ'],
   geo: ['geom', 'геом', 'геометрия', 'ҳандаса'], alg: ['alg', 'алг', 'алгебра', 'ҷабр', 'алгебра ва ибтидои анализ'],
   eng: ['английский язык', 'забони англисӣ'], rus: ['rus', 'rus lang', 'russian lang', 'рус яз', 'русский', 'русский язык', 'забони русӣ'],
-  lit: ['lit', 'russian literature', 'tajik literature', 'лит ра', 'таджикская литература', 'литература', 'русская литература', 'адабиёт', 'адабиёти тоҷик'],
+  lit: ['lit', 'russian literature', 'tajik literature', 'литературное чтение', 'лит чтение', 'лит ра', 'таджикская литература', 'литература', 'русская литература', 'адабиёт', 'адабиёти тоҷик'],
   taj: ['таджикский язык', 'забони тоҷикӣ', 'забони давлатӣ'], inf: ['информатика', 'технологияи иттилоотӣ'],
   geg: ['география', 'география мира', 'ҷуғрофия'], pe: ['физкультура', 'физическая культура', 'тарбияи ҷисмонӣ'],
 };
@@ -58,6 +58,12 @@ function clearExpiredEduTasks() {
 
 function eduScore(row, scale) {
   const mark = String(row.mark ?? '').trim().replace(/,/g, '.');
+  // In a normal-mark column, a slash separates multiple marks. Points columns use a denominator.
+  if (row.markType === '1' && mark.includes('/')) {
+    const values = mark.split('/').map(v => v.trim());
+    if (!values.every(v => /^\d+(?:\.\d+)?$/.test(v) && +v <= scale)) return { value: null, max: null };
+    return { value: sum(values, Number) / values.length, max: scale, eduMultiplicity: values.length };
+  }
   const parts = /^(\d+(?:\.\d+)?)\s*(?:(%)|\/\s*(\d+(?:\.\d+)?))?$/.exec(mark);
   if (!parts) return { value: null, max: null };
   const value = Number(parts[1]);
@@ -77,6 +83,10 @@ function importEduRecords(data, { assignments = new Map(), matches = new Map(), 
   const today = todayStr();
   if (!/^[a-f0-9]{32}$/.test(data.accountKey || '')) throw new Error('Restart the EduPage launcher to enable automatic imports.');
   const prefix = 'edu-' + data.accountKey + '-';
+  const policy = data.grades?.policy;
+  const period = policy && /^\d{4}-Q[1-4]$/.test(policy.id) && isYmd(policy.start) && isYmd(policy.end) &&
+    policy.start <= policy.end && Array.isArray(policy.categories) && policy.categories.length &&
+    policy.categories.every(c => c.id && c.name && Number.isFinite(c.weight) && c.weight >= 0) ? policy : null;
   const subjects = new Map(state.subjects.map(s => [s.id, s]));
   const tasks = new Map(state.tasks.map(t => [t.id, t]));
   const grades = new Map(state.grades.map(g => [g.id, g]));
@@ -168,12 +178,14 @@ function importEduRecords(data, { assignments = new Map(), matches = new Map(), 
     }
     const catalog = eduCatalog().find(([k]) => k === code);
     matches.set(row.id, catalog[1]);
-    const score = eduScore(row, linked?.eduScale ?? state.settings.gradeScale);
+    const scale = period && row.markType === '1' ? 10 : linked?.eduScale ?? state.settings.gradeScale;
+    const score = eduScore(row, scale);
     incoming.push({
       eduId, eduCourse: code, eduManualCourse: course ? '' : manualCourse || '', subjectId: subjectFor(row, catalog).id, date: row.date || '', title: row.title || 'Grade',
       eduAssessment: row.assessmentId ? recordId('assessment', row.assessmentId) : '',
       eduMark: row.value || '', comment: row.detail || '', ...score,
-      eduScale: linked?.eduScale ?? state.settings.gradeScale,
+      eduScale: scale, eduMultiplicity: score.eduMultiplicity || 1,
+      eduPeriod: period?.id || '', eduCategory: String(row.categoryId || ''),
       weight: row.weight == null ? 1 : Math.max(0, row.weight),
     });
   }
@@ -261,7 +273,9 @@ function importEduRecords(data, { assignments = new Map(), matches = new Map(), 
       subjects.delete(id); changed = true;
     }
   }
-  if (changed) commit(s => {
+  const newPolicy = period && !sameJSON(byId(state.eduPeriods, period.id), period);
+  if (changed || newPolicy) commit(s => {
+    if (newPolicy) s.eduPeriods = [...s.eduPeriods.filter(p => p.id !== period.id), period];
     s.subjects = [...subjects.values()];
     s.grades = [...grades.values()];
     s.tasks = [...tasks.values()];

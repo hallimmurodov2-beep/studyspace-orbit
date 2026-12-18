@@ -8,6 +8,12 @@ Orbit saves your planner in your browser. If you connect your student account, t
 Open the site, then use your browser's "Add to Home Screen" / "Install" to keep it like an app. It works offline
 after the first visit.
 
+## Grades
+
+Open **Grades → Subjects** to expand a subject and see how its categories affect the average. **By date** shows the school marks in chronological order, newest first. Tap a mark for feedback. **Weights** shows the rules supplied by the school. In **Grade forecast**, choose a category to try a future score without changing your records.
+
+A dashed mark is provisional. It counts toward the term average until a school grade or final mark replaces it. Expand the subject and choose **Use manual grades** to switch off the estimate. Manual grades stay available separately when a school average is present.
+
 ## Orbit 7.1
 
 - **Today** lets you choose four shortcuts from 14 tools. Use the sliders beside the shortcuts, or open **Settings → Appearance**. Changes stay on this device. Try Agenda, Add task, Flashcards and New note for a busy school day.

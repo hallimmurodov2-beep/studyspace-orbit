@@ -26,6 +26,7 @@ function freshState() {
     },
     availability: [], subjects: [], tasks: [], projects: [], lessons: [], events: [], exams: [],
     grades: [], decks: [], cards: [], sessions: [], notes: [], quizLog: [], bagItems: [], packing: {}, resources: [], terms: defaultTerms(),
+    eduPeriods: [],                      // category weights and dates from each synced school quarter
     termMarks: {},                       // official report-card marks: { subjectId: { termId: mark } }
     goals: {},                           // the mark aimed for: { subjectId: { termId: mark } }
     daysOff: [],                         // holidays and breaks: [{ id, name, start, end }] (dates inclusive)
@@ -63,6 +64,7 @@ function normalizeState(s) {
     return { id: r.id, windows };
   });
   if (!Array.isArray(out.terms) || !out.terms.length) out.terms = defaultTerms();
+  out.eduPeriods = Array.isArray(out.eduPeriods) ? out.eduPeriods.filter(p => p && isYmd(p.start) && isYmd(p.end) && Array.isArray(p.categories)) : [];
   out.terms = out.terms.filter(x => x && isYmd(x.start) && isYmd(x.end));
   /* v1 → v2: the 1–10 scale became the default; switch over when no grades were recorded yet */
   if ((s.v || 1) < 2) { if (out.settings.gradeScale === 5 && !out.grades.length) out.settings.gradeScale = 10; out.v = 2; }
@@ -419,14 +421,60 @@ function gradeTotals(grades) {
   let weight = 0, points = 0, count = 0;
   for (const g of grades) {
     if (!countsForAverage(g)) continue;
-    const w = Number(g.weight) || 1;
+    const w = (Number(g.weight) || 1) * (g.eduMultiplicity || 1);
     weight += w;
     points += normGrade(g) * w;
     count++;
   }
   return { weight, points, count };
 }
+// A school quarter can begin after a holiday included in the planner's term.
+// Match by dates so last year's rules never attach to another year's "q2".
+function schoolPeriod(term) {
+  if (!term || !state.eduPeriods.length) return null;
+  return state.eduPeriods.find(p => {
+    const overlap = diffDays(p.end < term.end ? p.end : term.end, p.start > term.start ? p.start : term.start) + 1;
+    return overlap > Math.max(diffDays(p.end, p.start) + 1, diffDays(term.end, term.start) + 1) / 2;
+  }) || null;
+}
+function schoolGroups(period, records) {
+  const categories = new Map(period.categories.map(c => [c.id, { ...c, marks: [] }]));
+  for (const g of records) {
+    if (!countsForAverage(g)) continue;
+    const key = g.eduCategory || '';
+    if (!categories.has(key)) categories.set(key, { id: key, name: 'Other', weight: 1, marks: [] });
+    categories.get(key).marks.push(g);
+  }
+  const groups = [...categories.values()].filter(c => c.marks.length);
+  let total = 0, points = 0;
+  for (const c of groups) {
+    const inner = gradeTotals(c.marks);
+    c.avg = inner.points / inner.weight;
+    c.inner = inner;
+    points += c.avg * c.weight;
+    total += c.weight;
+  }
+  return { groups, avg: total ? points / total : null, total, points };
+}
+function schoolSubject(subjectId, term) {
+  const period = schoolPeriod(term);
+  if (!period) return null;
+  const records = state.grades.filter(g => g.subjectId === subjectId && g.eduPeriod === period.id)
+    .sort((a, b) => a.date.localeCompare(b.date));
+  const manual = state.grades.filter(g => g.subjectId === subjectId && !g.eduId && inRange(g, term));
+  const result = schoolGroups(period, records);
+  const provisional = period.provisional === 10 && result.avg == null && officialMark(subjectId, term.id) == null &&
+    !byId(state.subjects, subjectId)?.manualPeriods?.includes(period.id);
+  return { ...result, records, manual, period, provisional };
+}
 function subjectAverage(subjectId, range) {
+  const school = schoolSubject(subjectId, range);
+  if (school) {
+    if (school.avg != null) return school.avg;
+    if (school.provisional) return state.settings.gradeScale;
+    const manual = gradeTotals(school.manual);
+    return manual.weight ? manual.points / manual.weight : null;
+  }
   const { weight, points } = gradeTotals(state.grades.filter(g => g.subjectId === subjectId && inRange(g, range)));
   return weight ? points / weight : null;
 }
@@ -437,7 +485,7 @@ function termResult(subjectId, term) { const o = officialMark(subjectId, term.id
 /* the year: mean of the term results once any official mark exists, otherwise the average of all grades */
 function yearResult(subjectId) {
   const ts = state.terms;
-  if (ts.some(x => officialMark(subjectId, x.id) != null)) { const vals = ts.map(x => termResult(subjectId, x)).filter(v => v != null); return vals.length ? sum(vals) / vals.length : null; }
+  if (ts.some(x => officialMark(subjectId, x.id) != null || schoolPeriod(x))) { const vals = ts.map(x => termResult(subjectId, x)).filter(v => v != null); return vals.length ? sum(vals) / vals.length : null; }
   const first = ts.slice().sort((a, b) => a.start.localeCompare(b.start))[0], last = ts.slice().sort((a, b) => b.end.localeCompare(a.end))[0];
   return subjectAverage(subjectId, first ? { start: first.start, end: last.end } : undefined);
 }
@@ -449,7 +497,7 @@ function fmtGrade(v) {
   if (v == null) return '—';
   const sc = state.settings.gradeScale;
   if (sc === 100) return String(Math.round(v));
-  const dp = sc === 10 ? 1 : 2, r = Math.round(v * 10 ** dp) / 10 ** dp;
+  const dp = sc === 10 && !state.eduPeriods.length ? 1 : 2, r = Math.round(v * 10 ** dp) / 10 ** dp;
   return String(r);
 }
 
@@ -461,6 +509,15 @@ function goalStatus(subjectId, term) {
   const scale = state.settings.gradeScale, ints = scale !== 100, lowest = ({ 5: 2, 10: 1 })[scale] ?? 0;
   const official = officialMark(subjectId, term.id);
   if (official != null) return { goal, mark: official, final: true, met: official >= goal };
+  const school = schoolSubject(subjectId, term);
+  if (school?.provisional) return { goal, mark: scale, met: goal <= scale, provisional: true };
+  if (school?.avg != null) {
+    const mark = ints ? roundMark(school.avg) : school.avg;
+    const next = school.period.categories.find(c => c.weight > 0);
+    const needed = next && categoryNeed(school, next.id, ints ? goal - 0.5 : goal);
+    return { goal, mark, avg: school.avg, met: mark >= goal, final: false, category: next?.name,
+      graded: school.records.length, need: needed == null ? null : needed > scale + 1e-9 ? Infinity : Math.max(lowest, Math.ceil(needed - 1e-9)) };
+  }
   const gs = state.grades.filter(g => g.subjectId === subjectId && inRange(g, term));
   const { weight: W, points: S, count } = gradeTotals(gs);
   const avg = W ? S / W : null, mark = avg == null ? null : ints ? roundMark(avg) : Math.round(avg);
@@ -473,6 +530,17 @@ function goalStatus(subjectId, term) {
     return { ...out, need: Infinity, run: isFinite(n) && n <= 12 ? n : null };
   }
   return { ...out, need: raw <= lowest + 1e-9 ? lowest : ints ? Math.ceil(raw - 1e-9) : Math.ceil(raw) };
+}
+
+// Solve for one more mark within the chosen category, including a previously empty category.
+function categoryNeed(school, id, threshold) {
+  const category = school.period.categories.find(c => c.id === id);
+  if (!category?.weight) return null;
+  const current = school.groups.find(c => c.id === id);
+  const rest = school.points - (current?.avg || 0) * category.weight;
+  const total = school.total + (current ? 0 : category.weight);
+  const requiredMean = (threshold * total - rest) / category.weight;
+  return requiredMean * ((current?.inner.weight || 0) + 1) - (current?.inner.points || 0);
 }
 
 /* ── timetable helpers ── */

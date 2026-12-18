@@ -10,7 +10,7 @@ const SYNC_KEY = 'sb_publishable_k6awNKzgPQmJHMB6_pfEuw_Il1XxMug';       // a pu
 
 /* ── what is synced: everything except what belongs to one device (running timer, backup bookkeeping) ── */
 function syncDoc(s) { const { timer, meta, updatedAt, ...doc } = s; return doc; }
-const SYNC_LISTS = ['availability', 'subjects', 'tasks', 'projects', 'lessons', 'events', 'exams', 'grades', 'decks', 'cards', 'sessions', 'notes', 'terms', 'daysOff', 'quizLog', 'bagItems', 'resources'];
+const SYNC_LISTS = ['eduPeriods', 'availability', 'subjects', 'tasks', 'projects', 'lessons', 'events', 'exams', 'grades', 'decks', 'cards', 'sessions', 'notes', 'terms', 'daysOff', 'quizLog', 'bagItems', 'resources'];
 const SYNC_MAPS = ['termMarks', 'goals', 'changes', 'packing'];                    // { key: { key: value } }
 const SYNC_LOGS = ['reviewLog', 'newLog'];                              // { date: count }
 const sameJSON = (a, b) => JSON.stringify(a) === JSON.stringify(b);
