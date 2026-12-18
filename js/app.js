@@ -7,7 +7,7 @@ const NAV = [
   'Study',
   ['focus', 'Focus', 'timer'], ['notes', 'Notebook', 'note'], ['cards', 'Flashcards', 'cards'], ['exams', 'Exams', 'exam'],
   'Progress',
-  ['grades', 'Grades', 'star'], ['subjects', 'Subjects', 'book'], ['insights', 'Insights', 'chart'], ['edupage', 'EduPage', 'school'],
+  ['grades', 'Grades', 'star'], ['subjects', 'Subjects', 'book'], ['insights', 'Insights', 'chart'],
 ];
 const SECTION_KEYS = ['today', 'tasks', 'calendar', 'diary', 'focus', 'cards', 'exams', 'grades', 'subjects'];
 const NAV_VIEWS = NAV.filter(n => Array.isArray(n));
@@ -16,8 +16,12 @@ const DEFAULT_TABS = ['today', 'diary', 'tasks', 'grades'];
 function readPhoneTabs() {
   try {
     const tabs = JSON.parse(localStorage.getItem(TAB_KEY));
-    if (Array.isArray(tabs) && tabs.length === 4 && tabs[0] === 'today' && new Set(tabs).size === 4 &&
-        tabs.every(name => NAV_VIEWS.some(n => n[0] === name))) return tabs;
+    if (Array.isArray(tabs) && tabs.length === 4 && tabs[0] === 'today' && new Set(tabs).size === 4) {
+      // Replace only the former EduPage shortcut, preserving the other chosen slots.
+      const schoolTab = tabs.indexOf('edupage');
+      if (schoolTab !== -1) tabs[schoolTab] = DEFAULT_TABS.find(name => !tabs.includes(name));
+      if (tabs.every(name => NAV_VIEWS.some(n => n[0] === name))) return tabs;
+    }
   } catch { /* Private browsing or an invalid preference. */ }
   return DEFAULT_TABS.slice();
 }
@@ -712,6 +716,7 @@ function paletteIndex(includeRecords) {
     items.push({ scope, group, ic, label, run, hint, name: searchText(label), text: searchText([label, hint, details].join(' ')) });
   };
   for (const n of [...NAV_VIEWS, ['settings', 'Settings', 'settings']]) push('All', t('Go to'), n[2], t(n[1]), () => go(n[0]));
+  if (includeRecords && !PREVIEW) push('All', t('Go to'), 'school', 'EduPage', () => go('edupage'), 'Settings · Your data');
   const acts = [
     ['tasks', 'New task', () => openQuickAdd()],
     ['list', 'Paste assignments', () => openAssignmentList({})],

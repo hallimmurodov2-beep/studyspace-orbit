@@ -91,7 +91,9 @@ VIEWS.edupage = { title: 'EduPage', render() {
     <p>On your computer, close the running Orbit launcher, then open <b>start-edupage.command</b> on Mac or <b>start-edupage.bat</b> on Windows in the Orbit folder.</p>
     ${eduLocal ? html`<button class="btn" data-act="edu-check">Check connection</button>` : html`<a class="btn" href="http://localhost:4173/#/edupage">Open local Orbit</a><p class="small muted">Use Orbit’s device sync or a workspace backup to bring imported records to this copy.</p>`}</section>`;
   else content = html`<p role="status">Connecting to EduPage…</p>`;
-  return html`<div class="page-head"><h1 class="h1">EduPage</h1></div><div class="edu-page">${content}
+  return html`<div class="page-head"><div>
+    <a class="btn sm ghost" href="#/settings/data" style="margin-left:-10px">${icon('left', 14)}Your data</a>
+    <h1 class="h1">EduPage</h1></div></div><div class="edu-page">${content}
     <p role="status" aria-live="polite" class="small">${edu.busy || edu.message}</p></div>`;
 }, after() { if (!PREVIEW) { checkEduConnector(); prepareEduAlerts(); } } };
 
