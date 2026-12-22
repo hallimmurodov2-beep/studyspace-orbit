@@ -8,9 +8,8 @@ function toast(msg, opts = {}) {
   const kill = () => { el.classList.add('out'); setTimeout(() => el.remove(), 220); };
   if (opts.action) el.querySelector('button').onclick = () => { opts.onAction && opts.onAction(); kill(); };
   const box = $('#toasts');
-  // Only the latest change can be undone. Don't cover fresh work with
-  // stale Undo buttons, especially on a small phone.
-  box.replaceChildren(el);
+  while (box.children.length > 2) box.firstChild.remove();
+  box.appendChild(el);
   setTimeout(kill, opts.ms || (opts.action ? 6000 : 3200));
 }
 /* "Done. [Undo]" — destructive actions never need a confirm dialog */
@@ -35,7 +34,6 @@ function containTab(e, container) {
 }
 
 function openModal({ title, body, foot, cls = '', onSubmit, onClose, onMount, bare }) {
-  $('#toasts')?.replaceChildren();
   const scrim = document.createElement('div');
   scrim.className = 'scrim';
   scrim.innerHTML = bare ? String(body) : html`
@@ -72,12 +70,11 @@ function openModal({ title, body, foot, cls = '', onSubmit, onClose, onMount, ba
   modalStack.push(entry);
   document.body.style.overflow = 'hidden';
   if (onMount) onMount(scrim, entry);
-  /* on a phone, focusing a field brings up the keyboard: only where writing is the point */
-  const auto = scrim.querySelector('[autofocus]') || (matchMedia('(pointer: coarse)').matches ? null : scrim.querySelector('input:not([type=hidden]),textarea,select,button.primary'));
+  const auto = scrim.querySelector('[autofocus]') || scrim.querySelector('input:not([type=hidden]),textarea,select,button.primary');
   const focus = auto || dialog;
   if (focus && modalStack.at(-1) === entry) {
     focus.focus({ preventScroll: true });
-    if (focus.nodeName === 'INPUT' && focus.type !== 'date' && focus.type !== 'time') try { focus.select(); } catch (e) {}
+    if (focus.select && focus.type !== 'date' && focus.type !== 'time') try { focus.select(); } catch (e) {}
   }
   return entry;
 }
@@ -101,7 +98,7 @@ function confirmModal(title, text, yesLabel, onYes) {
   openModal({
     title, cls: 'narrow',
     body: html`<p class="muted">${text}</p>`,
-    foot: html`<button type="button" class="btn ghost" data-close>${t('Cancel')}</button><button class="btn primary danger">${yesLabel}</button>`,
+    foot: html`<button type="button" class="btn ghost" data-close>${t('Cancel')}</button><button class="btn primary" style="background:var(--danger);box-shadow:none">${yesLabel}</button>`,
     onSubmit: () => { onYes(); },
   });
 }
@@ -267,10 +264,13 @@ function md(src) {
 
 /* ───────────── registries shared by every view ───────────── */
 const VIEWS = {};                                           // name → { title, icon, render(arg), after? }
-const ACT = {};                                             // named buttons and links
+const ACT = {};                                             // click handlers: data-act="name"
 const ON = { input: {}, change: {}, submit: {}, keydown: {} };  // other delegated events: data-input="name" …
 const ui = {                                                // transient UI state (never persisted)
-  grades: {}, settings: {}, studyExpanded: new Set(),
+  expandedPlateDate: '',
+  taskOpen: '', tasks: { filter: 'all', group: 'date', layout: 'list' },
+  cal: { anchor: '', expandedDue: new Set() }, insights: { range: 30 },
+  cards: { q: '' }, grades: { open: '' }, diary: { anchor: '', add: '' }, exams: { past: false }, settings: { tab: 'profile' }, dragging: false,
 };
 let route = { view: 'today', arg: '' };
 function go(path) { if (location.hash === '#/' + path) requestRender(); else location.hash = '#/' + path; }

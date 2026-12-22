@@ -39,10 +39,9 @@ function relDay(s) {
   if (d === 1) return t('Tomorrow');
   if (d === -1) return t('Yesterday');
   if (d > 1 && d < 7) return fmtDate(s, 'wdlong');
-  return fmtDate(s, Math.abs(d) > 183 ? 'full' : 'short');          // "4 Jan" is clear in December, the year only matters far away
+  if (pd(s).getFullYear() !== new Date().getFullYear()) return fmtDate(s, 'full');
+  return fmtDate(s, 'short');
 }
-/* the same inside a sentence: "due tomorrow", "due Thursday" */
-const relDayIn = s => relDay(s).replace(/^(?:Today|Tomorrow|Yesterday)$/, x => x.toLowerCase());
 /* minutes → "45m", "1h 20m" */
 function fmtDur(min) {
   min = Math.round(min);

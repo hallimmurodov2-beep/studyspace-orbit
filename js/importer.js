@@ -170,15 +170,15 @@ function importAny(text) {
   let obj;
   try { obj = JSON.parse(text); } catch (e) { toast(t('That is not a valid JSON backup file.'), { kind: 'danger' }); return false; }
   if (isPack(obj)) {
-    if (!state.profile.onboarded) { toast(t('Open Studyspace first, then import this plan from Settings.'), { kind: 'danger' }); return false; }
+    if (!state.profile.onboarded) { toast(t('Set up Orbit first, then import this plan from Settings.'), { kind: 'danger' }); return false; }
     const r = mergePack(obj); if (!r) return false;
     toastUndo(packSummary(r)); go('exams'); return true;
   }
-  if (obj && obj.app === 'studyspace-orbit' && readablePlanner(obj.state)) {
+  if (obj && obj.app === 'studyspace-orbit' && obj.state && Array.isArray(obj.state.tasks)) {
     const next = normalizeState(obj.state); next.profile.onboarded = true;
     replaceState(next); toastUndo(t('Backup restored')); go('today'); return true;
   }
-  if (obj && obj.v === 1 && obj.profile && readablePlanner(obj)) { const next = normalizeState(obj); next.profile.onboarded = true; replaceState(next); toastUndo(t('Backup restored')); go('today'); return true; }
+  if (obj && obj.v === 1 && obj.profile && Array.isArray(obj.tasks)) { const next = normalizeState(obj); next.profile.onboarded = true; replaceState(next); toastUndo(t('Backup restored')); go('today'); return true; }
   const legacy = [obj, obj && obj.state, obj && obj.data, obj && obj.planner].find(looksLegacy);
   if (legacy) return importLegacy(legacy);
   toast(t('This file is not a Studyspace backup.'), { kind: 'danger' });

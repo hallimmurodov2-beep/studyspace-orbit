@@ -62,12 +62,6 @@ function mergeTopic(base, mine, theirs, theirsNewer) {
 function mergeExam(base, mine, theirs, theirsNewer) {
   const exam = mergeObj(base, mine, theirs, theirsNewer);
   exam.topics = mergeList(base?.topics, mine.topics, theirs.topics, theirsNewer, mergeTopic);
-  // A phone and a laptop can finish different evenings while offline. Merge
-  // individual days, so reopening a session on one device is respected too.
-  if ([base, mine, theirs].some(e => Array.isArray(e?.prep))) {
-    const days = e => Array.isArray(e?.prep) ? e.prep.filter(isYmd) : [];
-    exam.prep = mergeList(days(base), days(mine), days(theirs), theirsNewer).sort();
-  }
   return exam;
 }
 // Never discard one student's writing because the other device saved later.
@@ -105,7 +99,7 @@ function mergeDocs(base, mine, theirs, theirsNewer) {
         if (v !== undefined) o[d] = v;
       }
       out[k] = o;
-    } else if (k === 'profile' || k === 'settings' || k === 'noHomework') out[k] = mergeObj(b[k], mine[k], theirs[k], theirsNewer);
+    } else if (k === 'profile' || k === 'settings') out[k] = mergeObj(b[k], mine[k], theirs[k], theirsNewer);
     else if (k === 'createdAt') out[k] = Math.min(mine[k] || Infinity, theirs[k] || Infinity);
     else if (k === 'v') out[k] = Math.max(mine[k] || 1, theirs[k] || 1);
     else { const v = pick3(b[k], mine[k], theirs[k], theirsNewer); if (v !== undefined) out[k] = v; }
@@ -178,21 +172,14 @@ const Sync = (() => {
   };
 
   /* ── putting a synced version on screen ── */
-  const tidy = doc => {
-    if (!readablePlanner(doc)) throw new Error('The synced planner could not be read.');
-    return syncDoc(normalizeState(doc));
-  };
+  const tidy = doc => syncDoc(normalizeState(doc));
   function apply(doc, at) {
     const { timer: tm, meta: mt } = state;
     state = normalizeState({ ...doc, updatedAt: Math.max(state.updatedAt || 0, at || 0) });
     state.timer = tm; state.meta = mt;
     undoStack.length = 0;                                   // an older snapshot would silently undo the other device's work
     applySettings();
-    try {
-      const text=JSON.stringify(state);
-      localStorage.setItem(STORE_KEY,text);
-      lastStored=text; storageOK=true; localSaved=true;
-    } catch (e) { storageOK=false; }
+    try { localStorage.setItem(STORE_KEY, JSON.stringify(state)); storageOK = true; localSaved = true; } catch (e) { storageOK = false; }
     _renderHook();
   }
 
@@ -201,11 +188,7 @@ const Sync = (() => {
     const m = meta(); if (!m) return;
     const g = gen, live = () => { const cur = meta(); if (g !== gen || !cur || cur.code !== m.code) throw new Error(STALE); };
     const { id, key } = await keysFor(m.code);
-    // A restored snapshot can predate the last sync. Missing entries in
-    // that snapshot aren't deletions. Merge with the full remote copy once.
-    const recoveredAt = state.meta.recoveredAt;
-    const recovering = recoveredAt && recoveredAt !== m.recoveredAt;
-    let base = recovering ? null : await loadBase(), rev = !recovering && m.endpoint === SYNC_URL ? m.rev || 0 : 0;
+    let base = await loadBase(), rev = m.endpoint === SYNC_URL ? m.rev || 0 : 0;
     const takeTheirs = async (text, r) => {
       live();
       const env = await open(key, text), theirs = tidy(env.doc), mine = syncDoc(state);
@@ -227,17 +210,7 @@ const Sync = (() => {
     live();
     await saveBase(base);
     live();
-    setMeta({ ...meta(), endpoint: SYNC_URL, rev, recoveredAt, at: Date.now(), err: '' });
-  }
-  // Recovery is read-only until the student chooses to restore the copy.
-  async function recoveryCopy() {
-    const code = meta()?.code;
-    if (!code || !available) return null;
-    const { id, key } = await keysFor(code);
-    const remote = await transport.pull(id, 0);
-    if (!remote?.data || code !== meta()?.code) return null;
-    const env = await open(key, remote.data);
-    return { ...env.doc, updatedAt:env.at };
+    setMeta({ ...meta(), endpoint: SYNC_URL, rev, at: Date.now(), err: '' });
   }
   async function run() {
     if (!meta() || !available) return false;
@@ -292,14 +265,14 @@ const Sync = (() => {
   }
 
   return {
-    available, init, run, schedule, start, join, stop, showCode, cleanCode, keysFor, seal, open, recoveryCopy,
+    available, init, run, schedule, start, join, stop, showCode, cleanCode, keysFor, seal, open,
     get status() { return meta() ? status : 'off'; }, get on() { return !!meta(); },
     get code() { return (meta() || {}).code || ''; }, get syncedAt() { return (meta() || {}).at || 0; }, get error() { return (meta() || {}).err || ''; },
     get transport() { return transport; }, set transport(v) { transport = v; },
   };
 })();
 
-/* ── interface: a row in Settings → Your planner, and a way in from the welcome screen ── */
+/* ── interface: a row in Settings → Your data, and a way in from the welcome screen ── */
 function syncRow() {
   if (!Sync.available) return '';
   const localStatus = !storageOK ? t('Local save failed · export a backup') : _saveTimer ? t('Saving on this device…') : localSaved ? t('Saved on this device') : t('No local changes yet');
@@ -332,7 +305,7 @@ function openSyncJoin() {
   const hasData = state.profile.onboarded && (state.tasks.length + state.grades.length + state.lessons.length + state.subjects.length) > 0;
   openModal({
     title: t('Sync with another device'), cls: 'narrow',
-    body: html`<p class="small muted" style="margin-top:-4px">${t('On the device that already has your workspace: Settings → Your planner → Sync → Show. Type that code here.')}</p>
+    body: html`<p class="small muted" style="margin-top:-4px">${t('On the device that already has your workspace: Settings → Your data → Sync → Show. Type that code here.')}</p>
       <label class="field"><span>${t('Sync code')}</span><input class="input num" name="code" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXXX-XXXXX-XXXXX-XXXXX" autofocus></label>
       ${hasData ? html`<label class="field"><span>${t('This device already has data')}</span><select class="select" name="mode"><option value="merge">${t('Merge it with the synced workspace')}</option><option value="replace">${t('Replace it with the synced workspace')}</option></select></label>` : ''}
       <div class="small danger-t" id="sync-join-err"></div>`,

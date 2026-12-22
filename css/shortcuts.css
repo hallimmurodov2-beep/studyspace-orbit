@@ -1,0 +1,102 @@
+/* Four daily actions, with a separate control for editing the row. */
+.quick-day { gap: 0; }
+.quick-day button { min-width: 0; }
+.quick-day .edit-day-tools { flex: none; width: 40px; margin-left: 3px; min-height: 42px; align-self: center; }
+.quick-day .edit-day-tools .ic, [data-theme] .quick-day .edit-day-tools .ic {
+  background: none; color: var(--text-2); width: 18px; height: 18px; padding: 0; border-radius: 0;
+}
+.quick-day .edit-day-tools:hover .ic { color: var(--accent-text); }
+.day-tools .tab-preview { grid-template-columns: repeat(4, minmax(0,1fr)); }
+.day-tools .tab-preview button { min-width: 0; }
+.day-tools .tool-list button span:not(:empty) { background: var(--wash); color: var(--accent-text); }
+.day-tools .tool-list button[aria-pressed=true] span { background: var(--action-fill); color: var(--action-ink); }
+.day-tools .tab-preview button[aria-pressed=true] { background: var(--wash); color: var(--accent-text); }
+.day-tools button:is([data-slot],[data-tool]) { transition: background .15s, box-shadow .15s; }
+.day-tools .tool-list .ic { flex: none; }
+@media (hover:hover) {
+  .day-tools button:is([data-slot],[data-tool]):hover { background: var(--wash); }
+}
+@media (max-width: 760px) {
+  .quick-day .edit-day-tools { width: 34px; margin-left: 0; }
+  .day-tools .modal-body { scroll-padding-top: 80px; }
+  .day-tools .tab-preview { position: sticky; top: 0; z-index: 1; margin: 12px 0; background: var(--surface); }
+  .schedule-actions a { min-height: 40px; }
+}
+@media (max-height: 440px) {
+  .day-tools .tab-preview { position: static; }
+  .day-tools .modal-body { scroll-padding-top: 8px; }
+}
+@media (max-width: 380px) {
+  .quick-day button, .quick-day button small { font-size: 10.5px; letter-spacing: -.022em; }
+  .day-tools .tab-preview, .day-tools .tool-list { margin-inline: -6px; }
+  .day-tools .tab-preview { padding-inline: 0; }
+  .day-tools .tab-preview button { font-size: 10px; }
+  .day-tools .tool-list button { font-size: 12px; gap: 5px; }
+  .schedule-actions a { font-size: 12px; gap: 3px; }
+}
+@media (max-width: 345px) {
+  .quick-day button, .quick-day button small { font-size: 10px; }
+  .quick-day .edit-day-tools { width: 31px; }
+}
+
+/* A split control keeps pause/resume separate from navigating to Focus. */
+.mini-timer { display: flex; align-items: center; gap: 0; flex: none; padding: 0; }
+.mini-open, .mini-toggle {
+  display: flex; align-items: center; justify-content: center; min-height: 40px;
+  border-radius: 10px; color: inherit; transition: background-color .18s;
+}
+.mini-open { flex: 1; min-width: 0; align-self: stretch; }
+.mini-open b { font-variant-numeric: tabular-nums; }
+.mini-toggle { flex: none; width: 40px; }
+.mini-toggle .ic { width: 18px; height: 18px; }
+.side-timer .mini-open { padding: 8px 6px 8px 12px; gap: 11px; text-align: left; }
+.side-timer .mini-task { max-width: 100%; }
+.side-timer .mini-toggle { color: #f6f7ff; margin-right: 4px; background: #ffffff13; }
+.side-timer button:hover { background: #ffffff22; }
+.side-timer .pulse { background: #87edd6; animation: none; }
+.side-timer.is-paused .pulse { background: #ffca89; }
+.header-timer { background: var(--wash); color: var(--accent-text); border-radius: 12px; }
+.header-timer .mini-open { flex: none; padding-inline: 10px; font-size: 14px; }
+.header-timer .mini-toggle { position: relative; }
+.header-timer .mini-toggle::before {
+  content: ''; position: absolute; height: 18px; left: 0;
+  border-left: 1px solid color-mix(in srgb,currentColor 20%,transparent);
+}
+.header-timer button:hover { background: color-mix(in srgb,currentColor 9%,transparent); }
+@media (min-width:761px) and (max-width:1080px) {
+  .side-timer { padding-block: 3px; }
+  .side-timer .mini-open { padding: 0; text-align: center; min-height: 32px; }
+  .side-timer .mini-toggle { margin-right: 0; min-height: 34px; }
+  .side-timer .sr-only { display: block; }
+  .side-timer :is(.pulse,.mini-task) { display: none; }
+  .side-timer .mini-open b { font-size: 11.5px; }
+  .topbar:has(.header-timer:not(.only-m)) .day-link .trunc { max-width: 95px; }
+}
+@media (max-width: 400px) {
+  .topbar:has(.header-timer) { gap: 3px; }
+  .header-timer .mini-open { padding-inline: 7px; }
+}
+@media (max-width: 350px) {
+  .topbar:has(.header-timer) .topbar-title { display: none; }
+  .topbar:has(.header-timer) > .grow { flex: 0; }
+  .topbar:has(.header-timer) { justify-content: space-between; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mini-timer button, .day-tools button:is([data-slot],[data-tool]) { transition: none; }
+}
+.pal-recent:not([hidden]) {
+  display: flex; align-items: center; gap: 6px; padding: 4px 16px 0;
+  font-size: 12px; font-weight: 650; color: var(--text-2);
+}
+.pal-recent .linkbtn { margin-left: auto; padding: 5px; min-height: 32px; font-size: 12px; }
+.palette-list .recent-item .ic { color: var(--accent-text); }
+.palette-list .recent-item + :not(.recent-item) { margin-top: 12px; position: relative; }
+.palette-list .recent-item + :not(.recent-item)::before {
+  content: ''; position: absolute; inset: -6px 8px auto; border-top: 1px solid var(--line);
+}
+.palette-input { flex: none; }
+.palette-item .pal-copy small { color: var(--text-2); }
+@media (max-height: 630px) {
+  .palette { max-height: 94dvh; margin-top: 0; display: flex; flex-direction: column; }
+  .palette-list { min-height: 0; }
+}

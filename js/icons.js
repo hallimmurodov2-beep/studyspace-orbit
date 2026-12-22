@@ -2,7 +2,6 @@
 /* ───────────── icon set (24×24, stroke) ───────────── */
 
 const ICONS = {
-  print: '<path d="M6 9V3h12v6M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2M6 15h12v6H6zM17 12h1"/>',
   bell: '<path d="M5 10a7 7 0 0 1 14 0c0 5 2 5 2 7H3c0-2 2-2 2-7ZM10 20q2 3 4 0M12 3V1.5"/>',
   queue: '<path d="M3 5h18M3 11h9M3 17h7"/><path d="m15 11 6 4.5-6 4.5Z"/>',
   bag: '<path d="M9 5V4a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v1M7 21h10a3 3 0 0 0 3-3v-7a6 6 0 0 0-6-6h-4a6 6 0 0 0-6 6v7a3 3 0 0 0 3 3Z"/><rect x="7" y="12" width="10" height="6" rx="2"/><path d="M14 12v2M11 8.5h2"/>',
@@ -91,6 +90,3 @@ const SUBJECT_ICONS = ['book', 'sigma', 'triangle', 'atom', 'flask', 'leaf', 'gl
 function icon(name, size = 18, cls = '') {
   return raw(`<svg class="ic ${cls}" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name] || ''}</svg>`);
 }
-
-/* The same folds appear on the diary and timer. */
-const BIRD_SHAPES = '<path class="b1" d="m24 39 19-20q5-4.5 10 1l5 2-6 3-6 15c-4 10-15 13-24 7L7 36Z"/><path class="b2" d="M24 39 8 33l12-7Z"/><path class="b3" d="m24 39 19-20-6 16Z"/><path class="b4" d="m7 19 14 7 17-16-14 29Z"/><circle cx="47.5" cy="21.8" r="1.85"/>';

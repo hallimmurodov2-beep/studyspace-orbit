@@ -26,7 +26,7 @@ const SUBJECT_ALIASES = {
   inf: ['computer science', 'ict', 'it', 'information technology', 'information technologies'],
   lit: [], tjh: ['tajik history'],
   hrt: [], fam: [], ast: [], geg: [],
-  pe: ['pe', 'sport', 'gym'], tec: [],
+  pe: ['pe', 'sport'], tec: [],
   mil: ['military training'],
 };
 const normName = s => String(s).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
@@ -55,19 +55,17 @@ function parseMarkLines(text) {
   }
   return out;
 }
-/* a subject record for a name the app has not seen, with the colour and icon of a known school subject when it is one */
+/* a subject record for a name the app has not seen: the curriculum name, colour and icon when it is a known one */
 function subjectFromName(name, taken = state.subjects.length) {
   const key = subjectKeyOf(name), known = key && [...DEFAULT_SUBJECTS, ...EXTRA_SUBJECTS].find(x => x[0] === key);
   const clean = String(name).trim().replace(/\s+/g, ' ');
-  /* "Chem" is short for Chemistry, but "Maths" or "ICT" is simply what this school calls it: the student's word stays */
-  const short = known && normName(known[1]).split(' ').every((w, i) => w.startsWith(normName(clean).split(' ')[i] || w));
-  return known ? { id: uid(), name: short ? known[1] : /^(?:pe|it|ict)$/i.test(clean) ? clean.toUpperCase() : clean.charAt(0).toUpperCase() + clean.slice(1), color: known[2], icon: known[3], teacher: '', room: '' }
+  return known ? { id: uid(), name: known[1], color: known[2], icon: known[3], teacher: '', room: '' }
     : { id: uid(), name: clean.charAt(0).toUpperCase() + clean.slice(1), color: PALETTE[taken % PALETTE.length], icon: guessSubjectIcon(clean), teacher: '', room: '' };
 }
 
 function guessSubjectIcon(name) {
   const n = name.toLowerCase();
-  const map = [[/alg|math/, 'sigma'], [/geom/, 'triangle'], [/phys/, 'atom'], [/chem/, 'flask'], [/bio/, 'leaf'], [/hist/, 'landmark'], [/inform|comput|program|code|\bict\b/, 'code'], [/geogr/, 'globe'], [/liter/, 'pen'], [/engl|russ|taj|lang|french|german|spanish/, 'chat'], [/music/, 'music'], [/sport|\bpe\b|physical ed/, 'ball'], [/\bart\b|drawing/, 'brush'], [/astro/, 'compass']];
+  const map = [[/alg|math/, 'sigma'], [/geom/, 'triangle'], [/phys/, 'atom'], [/chem/, 'flask'], [/bio/, 'leaf'], [/hist/, 'landmark'], [/inform|comput|program|code|ict/, 'code'], [/geogr/, 'globe'], [/liter/, 'pen'], [/engl|russ|taj|lang|french|german|spanish/, 'chat'], [/music/, 'music'], [/sport|pe|physical ed/, 'ball'], [/art|drawing/, 'brush'], [/astro/, 'compass']];
   const hit = map.find(([re]) => re.test(n));
   return hit ? hit[1] : 'book';
 }
@@ -88,34 +86,46 @@ function demoState(profile = {}, settings = {}) {
   const rooms = { alg: '204', geo: '204', phy: '310', che: '312', bio: '108', eng: '215', rus: '117', taj: '119', his: '221', inf: '401' };
   for (const [day, list] of Object.entries(TT)) list.forEach((k, i) => s.lessons.push({ id: uid(), day: +day, subjectId: sid(k), start: slots[i][0], end: slots[i][1], room: rooms[k] }));
 
-  /* homework, on the days those lessons really happen */
-  const has = (d, k) => (TT[dow(d)] || []).includes(k);
-  const lessonDay = (k, n = 1) => { let d = today, left = Math.abs(n); while (left) { d = addDays(d, Math.sign(n)); if (has(d, k)) left--; } return d; };
-  let target = addDays(today, 1); while (!TT[dow(target)]) target = addDays(target, 1);
-  const HW = {
-    alg: ['P. 84, ex. 5, 6 and 9'], geo: ['Proofs, set B: 1 to 4'], phy: ['Motion worksheet 4'],
-    che: ['Lab report: reaction rates', { steps: [['Draw the graph', true], ['Write the conclusion', false], ['Check the units', false]].map(([title, done]) => ({ id: uid(), title, done })) }],
-    bio: ['Read §12 and draw an animal cell'], eng: ['Learn 15 words, unit 4', { repeat: 'weekly' }], rus: ['Correct the dictation'],
-    taj: ['Memorise the poem, first four verses'], his: ['Find three sources on the Samanids'], inf: ['Python loops, tasks 1 to 5'],
-  };
-  const T = (k, due, extra = {}) => newTask({ title: HW[k][0], subjectId: sid(k), due, createdAt: now - 2 * DAY, ...(HW[k][1] || {}), ...extra });
-  const finished = (k, due, title, ago) => T(k, due, { title, steps: [], repeat: 'none', status: 'done', doneAt: Math.min(now - 5 * MIN, startOfDay(now - ago * DAY) + 17.5 * 60 * MIN) });
-  const [a, b, c, d] = TT[dow(target)], mine = new Set(TT[dow(today)] || []);
-  s.tasks = [T(a, target), finished(b, target, HW[b][0], 0), T(c, target)];
-  s.noHomework[target + '|' + sid(d)] = 1;                                 // the last lesson stays blank, so the page shows every state
-  for (const k of Object.keys(HW)) if (!TT[dow(target)].includes(k) && !mine.has(k)) s.tasks.push(T(k, lessonDay(k)));
-  const written = [...mine].find(k => !has(target, k)); if (written) s.tasks.push(T(written, lessonDay(written), { createdAt: now - 5 * MIN }));
-  s.tasks.push(newTask({ title: 'Ask about the physics olympiad', createdAt: now - 6 * DAY }), newTask({ title: 'Return the library book', due: addDays(today, -4), createdAt: now - 9 * DAY }));
-  const past = { alg: 'Ex. 212 to 216', geo: 'Angles worksheet', phy: 'Units, ex. 1 to 8', che: 'Balance the equations', bio: 'Label the cell diagram', eng: 'Read chapter 2', rus: 'Essay draft', taj: 'Grammar, ex. 31', his: 'Timeline of the Samanids', inf: 'Flowchart for a quiz' };
-  for (let back = 0; back <= 7; back++) { const day = addDays(today, -back); for (const k of (TT[dow(day)] || []).slice(0, 3)) s.tasks.push(finished(k, day, past[k], back + 1)); }
+  /* projects */
+  const pHist = { id: 'p_hist', title: 'History research paper', subjectId: sid('his'), due: addDays(today, 12), notes: '1,500 words on the Samanid state. At least five sources.', color: '', status: 'active', createdAt: now - 9 * DAY,
+    milestones: [['Choose a topic', true], ['Collect sources', false], ['First draft', false], ['Final version', false]].map(([title, done]) => ({ id: uid(), title, done })) };
+  const pSci = { id: 'p_sci', title: 'Science fair: water filter', subjectId: sid('che'), due: addDays(today, 24), notes: '', color: '', status: 'active', createdAt: now - 5 * DAY,
+    milestones: [['Research filter materials', true], ['Build prototype', false], ['Poster', false]].map(([title, done]) => ({ id: uid(), title, done })) };
+  s.projects = [pHist, pSci];
+
+  /* tasks */
+  const T = (title, sub, due, pr, est, extra = {}) => newTask({ title, subjectId: sid(sub), due: due === null ? '' : addDays(today, due), priority: pr, est, createdAt: now - (3 + Math.floor(rnd() * 6)) * DAY, ...extra });
+  const quad = T('Practice quadratic equations', 'alg', 0, 3, 40, { status: 'doing', steps: [['Review one worked example', true], ['Solve exercises 1–8', false], ['Check and correct mistakes', false]].map(([title, done]) => ({ id: uid(), title, done })) });
+  const motion = T('Motion worksheet №4', 'phy', 1, 2, 30);
+  const lab = T('Lab report: reaction rates', 'che', 3, 3, 60);
+  const vocab = T('Learn 15 new vocabulary words', 'eng', 2, 1, 20, { repeat: 'weekly' });
+  s.tasks = [
+    quad,
+    T('Read and annotate the short story, ch. 3', 'eng', 0, 2, 25),
+    motion, vocab, lab,
+    T('Geometry proofs, set B', 'geo', -1, 2, 30),
+    T('Review cell structure', 'bio', 3, 1, 25),
+    T('Find five sources', 'his', 2, 2, 45, { projectId: 'p_hist' }),
+    T('Write the essay outline', 'his', 5, 2, 40, { projectId: 'p_hist' }),
+    T('Test charcoal vs sand filter', 'che', 8, 1, 50, { projectId: 'p_sci' }),
+    T('Python: loops exercises', 'inf', 6, 1, 40),
+    T('Memorise the poem for recitation', 'taj', 4, 2, 20),
+    T('Dictation corrections', 'rus', null, 0, 15),
+  ];
+  const doneTitles = [['Organise geometry notes', 'geo'], ['Chemistry: balance equations', 'che'], ['Read chapter 2', 'eng'], ['History timeline', 'his'], ['Algebra homework №12', 'alg'], ['Biology diagram: the cell', 'bio'], ['Physics: units quiz prep', 'phy'], ['Informatics: flowcharts', 'inf'], ['Russian essay draft', 'rus'], ['Tajik grammar exercises', 'taj']];
+  const doneTasks = doneTitles.map(([title, sub], i) => {
+    const dAgo = Math.floor(i * 1.4);
+    return newTask({ title, subjectId: sid(sub), status: 'done', due: addDays(today, -dAgo + (rnd() < 0.8 ? 0 : -1)), est: pick([20, 30, 40, 45]), priority: pick([0, 1, 2]), createdAt: now - (dAgo + 4) * DAY, doneAt: startOfDay(now - dAgo * DAY) + (i === 0 ? Math.max(1, nowMin() - 30) : 17 * 60 + Math.floor(rnd() * 180)) * MIN });
+  }).filter(x => x.doneAt < now);
+  s.tasks.push(...doneTasks);
 
   /* exams */
   const tp = (title, conf) => ({ id: uid(), title, conf });
   s.exams = [
-    { id: 'e_eng', title: 'Vocabulary quiz: unit 4', subjectId: sid('eng'), date: lessonDay('eng', 2), time: '', room: '215', notes: '', topics: [tp('Travel & transport words', 3), tp('Phrasal verbs', 2), tp('Irregular verbs', 2)] },
-    { id: 'e_alg', title: 'Quadratic equations test', subjectId: sid('alg'), date: lessonDay('alg', 3), time: '', room: '204', notes: 'Calculator allowed. Bring a ruler.', topics: [tp('Factoring', 3), tp('Quadratic formula', 2), tp('Discriminant', 1), tp('Word problems', 0)] },
-    { id: 'e_phy', title: 'Motion and forces', subjectId: sid('phy'), date: lessonDay('phy', 5), time: '', room: '310', notes: '', topics: [tp('Speed and acceleration', 2), tp('Newton’s three laws', 1), tp('Friction', 0), tp('Free-body diagrams', 0)] },
-    { id: 'e_bio', title: 'Cell biology test', subjectId: sid('bio'), date: lessonDay('bio', -3), time: '', room: '108', notes: '', topics: [tp('Organelles', 3), tp('Mitosis', 3)] },
+    { id: 'e_eng', title: 'Vocabulary quiz: unit 4', subjectId: sid('eng'), date: addDays(today, 2), time: '09:50', room: '215', notes: '', topics: [tp('Travel & transport words', 3), tp('Phrasal verbs', 2), tp('Irregular verbs', 2)] },
+    { id: 'e_alg', title: 'Quadratic equations test', subjectId: sid('alg'), date: addDays(today, 6), time: '08:00', room: '204', notes: 'Calculator allowed. Bring a ruler.', topics: [tp('Factoring', 3), tp('Quadratic formula', 2), tp('Discriminant', 1), tp('Word problems', 0)] },
+    { id: 'e_phy', title: 'Motion and forces', subjectId: sid('phy'), date: addDays(today, 13), time: '', room: '310', notes: '', topics: [tp('Speed and acceleration', 2), tp('Newton’s three laws', 1), tp('Friction', 0), tp('Free-body diagrams', 0)] },
+    { id: 'e_bio', title: 'Cell biology test', subjectId: sid('bio'), date: addDays(today, -9), time: '', room: '108', notes: '', topics: [tp('Organelles', 3), tp('Mitosis', 3)] },
   ];
 
   /* grades */
@@ -178,18 +188,40 @@ function demoState(profile = {}, settings = {}) {
   ];
   for (const [id, name, sub, cards] of decks) { s.decks.push({ id, name, subjectId: sid(sub) }); cards.forEach(([f, b], i) => s.cards.push(mk(id, f, b, i))); }
 
-  /* a fixed plan, and what to bring */
-  const training = [2, 4].map(w => { let x = today; while (dow(x) !== w) x = addDays(x, 1); return x; });
-  s.events = training.map(date => ({ id: uid(), title: 'Volleyball training', subjectId: '', taskId: '', date, start: '17:00', end: '18:30', done: false, auto: false }));
-  s.bagItems = [{ id: uid(), title: 'Calculator', subjectId: sid('alg'), date: 'class' }, { id: uid(), title: 'Lab coat', subjectId: sid('che'), date: 'class' }];
+  /* focus history: 9 weeks, gently trending upward, never missing the last week */
+  const weights = ['alg', 'alg', 'alg', 'phy', 'phy', 'che', 'che', 'eng', 'eng', 'bio', 'his', 'his', 'geo', 'geo', 'inf', 'rus', 'taj'];
+  for (let back = 62; back >= 1; back--) {
+    const date = addDays(today, -back), wd = dow(date);
+    const p = back <= 6 ? 1 : (wd > 5 ? 0.45 : 0.82) * (0.7 + (62 - back) / 62 * 0.3);
+    if (rnd() > p) continue;
+    const count = 1 + Math.floor(rnd() * (wd > 5 ? 2 : 3.4) * (back <= 30 ? 1 : 0.6));
+    let minute = (wd > 5 ? 10 : 15) * 60 + Math.floor(rnd() * 90);
+    for (let i = 0; i < count; i++) {
+      const min = pick([25, 25, 25, 30, 45, 45, 50]);
+      s.sessions.push({ id: uid(), date, at: startOfDay(pd(date).getTime()) + minute * MIN, min, subjectId: sid(pick(weights)), taskId: '', kind: 'focus', rating: rnd() < 0.7 ? pick([3, 3, 2, 2, 2, 1]) : 0 });
+      minute += min + 10 + Math.floor(rnd() * 50);
+    }
+    s.reviewLog[date] = 6 + Math.floor(rnd() * 26);
+  }
+  if (nowMin() > 9 * 60) {
+    const at = now - Math.min(200, nowMin() - 7 * 60) * MIN;
+    s.sessions.push({ id: uid(), date: today, at, min: 25, subjectId: sid('alg'), taskId: quad.id, kind: 'focus', rating: 3 });
+    s.reviewLog[today] = 9;
+  }
+  /* some completed tasks carry logged time, so "estimates vs reality" has data */
+  doneTasks.slice(0, 6).forEach(tk => { const d = ymd(new Date(tk.doneAt)); const ses = s.sessions.find(x => x.date === d && !x.taskId); if (ses) { ses.taskId = tk.id; ses.subjectId = tk.subjectId; ses.min = Math.round(tk.est * (0.9 + rnd() * 0.6) / 5) * 5; } });
+
+  /* study blocks */
+  const ev = (task, dayOff, start, end) => ({ id: uid(), title: task.title, subjectId: task.subjectId, taskId: task.id, date: addDays(today, dayOff), start, end, done: false, auto: false });
+  s.events = [ev(quad, 0, '16:00', '16:40'), ev(motion, 0, '17:00', '17:30'), ev(lab, 1, '16:00', '16:50'), ev(vocab, 1, '17:15', '17:35'), ev(lab, 2, '16:30', '17:00')];
 
   /* notes */
   s.notes = [
-    { id: uid(), title: 'Quadratic formula', subjectId: sid('alg'), projectId: '', pinned: true, updatedAt: now - 2 * 3600e3, body:
+    { id: uid(), title: 'Quadratic formula — cheat sheet', subjectId: sid('alg'), projectId: '', pinned: true, updatedAt: now - 2 * 3600e3, body:
       '## The formula\n`x = (−b ± √(b² − 4ac)) / 2a`\n\n## Discriminant\n- **D > 0** — two real roots\n- **D = 0** — one root\n- **D < 0** — no real roots\n\n## Before the test\n- [x] Factoring practice\n- [ ] 10 word problems\n- [ ] Redo the mistakes from homework 12\n\n> Always check by substituting the roots back in.' },
     { id: uid(), title: 'Newton’s laws in my own words', subjectId: sid('phy'), projectId: '', pinned: false, updatedAt: now - 2 * DAY, body:
       '1. Things keep doing what they are doing unless a force acts on them.\n2. More force — more acceleration; more mass — less. **F = m · a**\n3. Every push gets an equal push back.\n\nInertia - the tendency of a body to resist changes in motion\nNet force - the sum of all forces acting on a body' },
-    { id: uid(), title: 'Paper ideas: the Samanids', subjectId: sid('his'), projectId: '', pinned: false, updatedAt: now - 4 * DAY, body:
+    { id: uid(), title: 'Paper ideas: the Samanids', subjectId: sid('his'), projectId: 'p_hist', pinned: false, updatedAt: now - 4 * DAY, body:
       '- Why Bukhara became a centre of learning\n- Ismail Somoni and state-building\n- Rudaki and the Persian literary revival\n\nAsk the librarian about sources on trade routes.' },
   ];
   return s;

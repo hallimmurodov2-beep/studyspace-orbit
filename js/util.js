@@ -1,5 +1,5 @@
 'use strict';
-/* ───────────── Studyspace · utilities ───────────── */
+/* ───────────── Studyspace Orbit · utilities ───────────── */
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -102,8 +102,7 @@ function morphChildren(from, to) {
 function morphNode(a, b) {
   if (a.nodeType !== 1) { if (a.nodeValue !== b.nodeValue) a.nodeValue = b.nodeValue; return; }
   if (a.hasAttribute('data-keep')) return;
-  /* a section the student opened stays open when the page is drawn again */
-  for (const at of [...a.attributes]) if (!b.hasAttribute(at.name) && !(a.nodeName === 'DETAILS' && at.name === 'open')) a.removeAttribute(at.name);
+  for (const at of [...a.attributes]) if (!b.hasAttribute(at.name)) a.removeAttribute(at.name);
   for (const at of b.attributes) if (a.getAttribute(at.name) !== at.value) a.setAttribute(at.name, at.value);
   const tag = a.nodeName;
   if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') {

@@ -1,23 +1,23 @@
 {
-  "name": "Studyspace",
+  "name": "Studyspace Orbit",
   "short_name": "Studyspace",
-  "description": "See homework for your next school day, check your timetable and study for tests.",
+  "description": "Classes, homework, exams, grades and focus time — one calm place for your whole school life.",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
   "orientation": "any",
-  "background_color": "#ffffff",
-  "theme_color": "#3349be",
+  "background_color": "#10121d",
+  "theme_color": "#10121d",
   "icons": [
-    { "src": "icons/icon.svg", "sizes": "any", "type": "image/svg+xml" },
-    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
-    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
     { "src": "icons/icon-maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
   ],
   "shortcuts": [
-    { "name": "Today", "url": "./index.html#/today" },
-    { "name": "Week", "url": "./index.html#/week" },
-    { "name": "Study", "url": "./index.html#/study" },
-    { "name": "Grades", "url": "./index.html#/grades" }
+    { "name": "Diary", "url": "./index.html#/diary" },
+    { "name": "Focus", "url": "./index.html#/focus" },
+    { "name": "Tasks", "url": "./index.html#/tasks" },
+    { "name": "Flashcards", "url": "./index.html#/cards" }
   ]
 }

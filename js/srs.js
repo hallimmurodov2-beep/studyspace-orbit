@@ -10,11 +10,8 @@ function newCard(props = {}) {
 /* what each answer would do — used both to preview intervals on the buttons and to apply */
 function srsOutcome(card, grade, now = Date.now()) {
   const c = { ...card, last: now, reps: card.reps + 1 };
-  const graduate = days => {
-    const date = new Date(now);
-    date.setDate(date.getDate()+days);
-    c.state = 'review'; c.step = 0; c.ivl = days; c.due = date.setHours(0,0,0,0);
-  };
+  const dayStart = startOfDay(now);
+  const graduate = days => { c.state = 'review'; c.step = 0; c.ivl = days; c.due = dayStart + days * DAY; };
   if (card.state !== 'review') {
     if (grade === 0) { c.state = 'learn'; c.step = 0; c.due = now + 1 * MIN; }
     else if (grade === 1) { c.state = 'learn'; c.due = now + 6 * MIN; }
@@ -50,16 +47,17 @@ function deckStats(cards) {
   const st = { total: cards.length, fresh: 0, learning: 0, due: 0, young: 0, mature: 0 };
   for (const c of cards) {
     if (c.state === 'new') st.fresh++;
-    else if (c.state === 'learn') { st.learning++; if (c.due <= now) st.due++; }
+    else if (c.state === 'learn') { st.learning++; if (c.due <= eod) st.due++; }
     else { if (c.due <= eod) st.due++; if (c.ivl >= 21) st.mature++; else st.young++; }
   }
   return st;
 }
 const newLeftToday = () => Math.max(0, state.settings.newPerDay - (state.newLog[todayStr()] || 0));
 /* cards to study right now: learning → due reviews → today's allowance of new cards */
-function studyQueue(deckId, pool = deckId ? deckCards(deckId) : state.cards) {
-  const now = Date.now(), eod = endOfToday();
-  const learn = pool.filter(c => c.state === 'learn' && c.due <= now).sort((a, b) => a.due - b.due);
+function studyQueue(deckId) {
+  const eod = endOfToday();
+  const pool = deckId ? deckCards(deckId) : state.cards;
+  const learn = pool.filter(c => c.state === 'learn' && c.due <= eod).sort((a, b) => a.due - b.due);
   const review = shuffle(pool.filter(c => c.state === 'review' && c.due <= eod));
   const fresh = pool.filter(c => c.state === 'new').slice(0, newLeftToday());
   return [...learn, ...review, ...fresh].map(c => c.id);
