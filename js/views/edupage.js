@@ -12,11 +12,11 @@ const eduPublished = location.origin === 'https://hallimmurodov2-beep.github.io'
 function eduEndpoint(action) {
   if (eduPublished) return 'https://studyspace-orbit-edupage.vercel.app/api/edupage?action=' + action;
   if (eduLocal) return '/api/edupage/' + action;
-  throw new Error('Open the published Orbit app to connect.');
+  throw new Error('Open the published Studyspace app to connect.');
 }
 const eduSections = {
-  homework: ['Homework', 'Assignments due today or later in the current feed. Orbit adds homework in Physics, Astronomy, Chemistry, Biology, Geometry and Algebra to Tasks.'],
-  grades: ['Grades', `Orbit imports marks and feedback for ${eduGradeNames}. Choose a subject for any grade the school left unidentified.`],
+  homework: ['Homework', 'Today shows upcoming homework for Physics, Astronomy, Chemistry, Biology, Geometry and Algebra.'],
+  grades: ['Grades', `Studyspace imports grades and feedback for ${eduGradeNames}. Choose a subject for any grade the school left unidentified.`],
   attendance: ['Attendance', 'Lesson and whole-day records available from your school.'],
 };
 
@@ -33,25 +33,25 @@ async function checkEduConnector() {
 }
 
 function eduLogin() {
-  return html`<form id="edu-login" data-submit="edu-login" method="post" class="card pad edu-form" data-key="edu-login">
-    <h2 class="h2">Connect your student account</h2>
-    <label class="field"><span>School address</span><input class="input" id="edu-school" placeholder="school.edupage.org" autocapitalize="none" spellcheck="false" required data-keep></label>
+  return html`<form id="edu-login" data-submit="edu-login" method="post" class="sheet pad ed-panel edu-form" data-key="edu-login">
+    <h2>Connect your student account</h2>
+    <label class="field"><span>School address</span><input class="input" id="edu-school" inputmode="url" placeholder="school.edupage.org" autocapitalize="none" spellcheck="false" required data-keep></label>
     <label class="field"><span>EduPage username or email</span><input class="input" id="edu-user" autocomplete="username" autocapitalize="none" spellcheck="false" required data-keep></label>
     <label class="field"><span>Password</span><input class="input" id="edu-password" type="password" autocomplete="current-password" required data-keep></label>
-    ${eduPublished ? html`<label class="row"><input id="edu-remember" type="checkbox" checked data-keep> Keep me signed in on this device</label>` : ''}
+    ${eduPublished ? html`<label class="check"><input id="edu-remember" type="checkbox" data-keep> Keep me signed in on this personal device</label>` : ''}
+    <p class="small muted">${eduPublished ? 'Studyspace’s hosted connector sends your sign-in details to your school over HTTPS. ' : ''}Signing in saves grades for ${eduGradeNames} and upcoming maths and science homework. Attendance stays here.</p>
     <button class="btn primary" type="submit" ${edu.busy ? raw('disabled') : ''}>Sign in</button>
-    <p class="small muted">${eduPublished ? 'Orbit’s hosted connector sends your sign-in details to your school over HTTPS. ' : ''}Signing in saves grades for ${eduGradeNames} and upcoming homework for the six science subjects. Attendance stays in this tab.</p>
   </form>`;
 }
 
 function eduVerify() {
-  return html`<form id="edu-verify" data-submit="edu-verify" method="post" class="card pad edu-form" data-key="edu-verify">
+  return html`<form id="edu-verify" data-submit="edu-verify" method="post" class="sheet pad ed-panel edu-form" data-key="edu-verify">
     <h2 class="h2">Verify your EduPage sign-in</h2>
     <p>Approve the prompt in EduPage, then select Continue. You can also enter a verification code.</p>
     <label class="field"><span>Verification code</span><input class="input" id="edu-code" autocomplete="one-time-code" data-keep></label>
-    <div class="row wrap"><button class="btn primary" ${edu.busy ? raw('disabled') : ''}>Continue</button>
+    <div class="ed-actions"><button class="btn primary" ${edu.busy ? raw('disabled') : ''}>Continue</button>
     <button class="btn" type="button" data-act="edu-email">Email me a code</button>
-    <button class="btn ghost" type="button" data-act="edu-disconnect">Cancel</button></div>
+    <button class="btn quiet" type="button" data-act="edu-disconnect">Cancel</button></div>
   </form>`;
 }
 
@@ -61,40 +61,43 @@ function eduRecords() {
   if (edu.tab === 'homework') rows = rows.filter(row => edu.currentHomework.get(row.id) >= todayStr());
   if (edu.tab === 'grades') rows = rows.filter(row => edu.matches.has(row.id));
   const empty = group?.error || (group ? 'No records returned for this section.' : 'School records have not loaded yet.');
-  return html`<div class="row wrap">
-    <span class="small muted grow">${edu.school}${edu.refreshed ? ' · Fetched at ' + edu.refreshed : ''}</span>
+  return html`<div class="ed-actions">
+    <span class="small muted grow">${edu.school}${edu.refreshed ? ', updated at ' + edu.refreshed : ''}</span>
     <button class="btn sm" data-act="edu-refresh" ${edu.busy ? raw('disabled') : ''}>${icon('repeat', 15)}Refresh</button>
-    <button class="btn sm ghost" data-act="edu-disconnect" ${edu.busy ? raw('disabled') : ''}>Disconnect</button></div>
+    <button class="btn sm quiet" data-act="edu-disconnect" ${edu.busy ? raw('disabled') : ''}>Disconnect</button></div>
     ${eduAlertControls()}
-    ${edu.summary ? html`<div class="small muted">${edu.summary} · <a class="linkbtn" href="#/grades">Grades</a> · <a class="linkbtn" href="#/tasks">Tasks</a></div>` : ''}
+    ${edu.summary ? html`<div class="note"><span class="grow">${edu.summary}</span><a class="linkbtn" href="#/today">Today</a><a class="linkbtn" href="#/grades">Grades</a></div>` : ''}
     <div class="seg">${Object.entries(eduSections).map(([id, [label]]) => html`<button class="${edu.tab === id ? 'on' : ''}"
         aria-pressed="${String(edu.tab === id)}" data-act="edu-tab" data-id="${id}">${label}</button>`)}</div>
-    <section class="card pad set"><h2 class="h2">${eduSections[edu.tab][0]}</h2><p class="small muted">${eduSections[edu.tab][1]}</p>
+    <section class="sheet ed-records"><div class="ed-intro"><h2>${eduSections[edu.tab][0]}</h2><p class="small muted">${eduSections[edu.tab][1]}</p></div>
     ${group?.warning ? html`<p class="small" role="status">${group.warning}</p>` : ''}
     ${rows.length ? rows.map(row => html`<article class="set-row edu-record"><div class="grow">
-        <div class="small muted">${[(edu.tab === 'grades' ? edu.matches.get(row.id) || 'Subject unknown' : row.subject), row.date && fmtDate(row.date, 'full')].filter(Boolean).join(' · ')}</div>
+        <div class="small muted">${[(edu.tab === 'grades' ? edu.matches.get(row.id) || 'Subject unknown' : row.subject), isYmd(row.date) && fmtDate(row.date, 'full')].filter(Boolean).join(', ')}</div>
         <h3 class="h3">${row.title}</h3>${row.detail ? html`<p class="small">${row.detail}</p>` : ''}
         ${edu.tab === 'grades' && !edu.matches.get(row.id) ? html`<label class="field"><span>Assign this grade</span>
           <select class="select" data-change="edu-assign" data-id="${row.id}"><option value="">Choose a subject</option>
             ${eduCatalog().filter(([key]) => EDU_GRADES.has(key)).map(([key, name]) => html`<option value="${key}">${name}</option>`)}</select></label>` : ''}</div>
-        ${row.value ? html`<strong>${row.value}</strong>` : ''}</article>`) : html`<p class="muted">${empty}</p>`}</section>`;
+        ${row.value != null && row.value !== '' ? html`<strong>${row.value}</strong>` : ''}</article>`) : html`<p class="muted">${empty}</p>`}</section>`;
 }
 
 VIEWS.edupage = { title: 'EduPage', render() {
-  if (PREVIEW) return html`<section class="card pad"><h1 class="h2">EduPage</h1><p class="muted">Exit the sample week to connect your school account and import grades or homework into your planner.</p></section>`;
   let content;
-  if (edu.stage === 'login') content = eduLogin();
+  if (PREVIEW) content = html`<section class="sheet pad ed-panel"><h2>School accounts</h2><p class="soft">Leave the sample planner to connect to your school and import grades or homework.</p></section>`;
+  else if (edu.stage === 'login') content = eduLogin();
   else if (edu.stage === 'verify') content = eduVerify();
   else if (edu.stage === 'records') content = eduRecords();
-  else if (edu.stage === 'unavailable' && eduPublished) content = html`<section class="card pad edu-form"><h2 class="h2">EduPage connection unavailable</h2><p>Check your internet connection and try again.</p><button class="btn" data-act="edu-check">Retry connection</button></section>`;
-  else if (edu.stage === 'unavailable' || edu.stage === 'upgrade') content = html`<section class="card pad edu-form"><h2 class="h2">${edu.stage === 'upgrade' ? 'Restart the connector to import records' : 'Open the local connector'}</h2>
-    <p>On your computer, close the running Orbit launcher, then open <b>start-edupage.command</b> on Mac or <b>start-edupage.bat</b> on Windows in the Orbit folder.</p>
-    ${eduLocal ? html`<button class="btn" data-act="edu-check">Check connection</button>` : html`<a class="btn" href="http://localhost:4173/#/edupage">Open local Orbit</a><p class="small muted">Use Orbit’s device sync or a workspace backup to bring imported records to this copy.</p>`}</section>`;
+  else if (edu.stage === 'unavailable' && eduPublished) content = html`<section class="sheet pad ed-panel edu-form"><h2 class="h2">EduPage connection unavailable</h2><p>Check your internet connection and try again.</p><button class="btn" data-act="edu-check">Retry connection</button></section>`;
+  else if (edu.stage === 'unavailable' || edu.stage === 'upgrade') content = html`<section class="sheet pad ed-panel edu-form"><h2 class="h2">${edu.stage === 'upgrade' ? 'Restart the connector to import records' : 'Open the local connector'}</h2>
+    <p>On your computer, close the running Studyspace launcher, then open <b>start-edupage.command</b> on Mac or <b>start-edupage.bat</b> on Windows in the Studyspace folder.</p>
+    ${eduLocal ? html`<button class="btn" data-act="edu-check">Check connection</button>` : html`<a class="btn" href="http://localhost:4173/#/edupage">Open local Studyspace</a><p class="small muted">Use Studyspace’s device sync or a workspace backup to bring imported records to this copy.</p>`}</section>`;
   else content = html`<p role="status">Connecting to EduPage…</p>`;
-  return html`<div class="page-head"><div>
-    <a class="btn sm ghost" href="#/settings/data" style="margin-left:-10px">${icon('left', 14)}Your data</a>
-    <h1 class="h1">EduPage</h1></div></div><div class="edu-page">${content}
-    <p role="status" aria-live="polite" class="small">${edu.busy || edu.message}</p></div>`;
+  return html`<div class="page ed-page">
+    <a class="back" href="#/settings">${icon('left', 16)}Settings</a>
+    <div class="page-head"><h1>EduPage</h1></div>
+    <div class="edu-page">
+      <p role="status" aria-live="polite" class="note ${edu.busy?'':'warn'}" data-key="ed-status">${edu.busy || edu.message}</p>
+      ${content}
+    </div></div>`;
 }, after() { if (!PREVIEW) { checkEduConnector(); prepareEduAlerts(); } } };
 
 function readEduDevice() {
@@ -220,7 +223,7 @@ function applyEduSnapshot(data, assignments) {
   const parts = [];
   if (data.grades?.rows) parts.push(nt(imported.grades, 'grade', 'grades'));
   if (data.homework?.rows) parts.push(nt(imported.homework, 'homework task', 'homework tasks'));
-  edu.summary = parts.length ? 'Synced ' + parts.join(' and ') + ' to Orbit' : '';
+  edu.summary = parts.length ? 'Synced ' + parts.join(' and ') + ' to Studyspace' : '';
 
 }
 

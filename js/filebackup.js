@@ -36,26 +36,30 @@ const FileBackup = (() => {
     if (status === 'on' && !(await checkNewer())) schedule();
     repaint();
   }
-  /* start saving into this handle; a file that already holds a workspace is never overwritten without asking */
+  /* Inspect the selected file before remembering its handle. A nonempty
+     file always needs an explicit choice, even if its timestamp is older. */
   async function adopt(h, { askFirst = false } = {}) {
-    handle = h; newer = null;
-    await idb('readwrite', s => s.put(h, HANDLE_KEY));
-    setInfo({ name: h.name, at: 0 });
-    status = 'on';
+    let permission = 'granted';
     if (askFirst) {
-      let p = 'prompt';
-      try { p = await h.queryPermission({ mode: 'readwrite' }); if (p !== 'granted') p = await h.requestPermission({ mode: 'readwrite' }); } catch (e) { /* asked again from the banner */ }
-      status = p === 'granted' ? 'on' : 'ask';
-      const found = await peek();
-      if (found) { newer = found; repaint(); return status; }
+      try {
+        permission = await h.queryPermission({ mode:'readwrite' });
+        if (permission !== 'granted') permission = await h.requestPermission({ mode:'readwrite' });
+      } catch { permission = 'prompt'; }
     }
-    if (status === 'on') await write();
+    const found = await peek(h);
+    await idb('readwrite', s => s.put(h, HANDLE_KEY));
+    clearTimeout(timer);
+    handle = h; newer = found;
+    setInfo({ name:h.name, at:0, needsChoice:!!found });
+    status = permission === 'granted' ? 'on' : 'ask';
+    if (status === 'on' && !found) await write();
     repaint();
     return status;
   }
+
   const TYPES = [{ description: 'Studyspace backup', accept: { 'application/json': ['.json'] } }];
   async function choose() {
-    try { return await adopt(await window.showSaveFilePicker({ suggestedName: 'studyspace-orbit.json', types: TYPES })); }
+    try { return await adopt(await window.showSaveFilePicker({ suggestedName: 'studyspace.json', types: TYPES })); }
     catch (e) { if (e && e.name === 'AbortError') return 'cancelled'; throw e; }
   }
   async function openExisting() {
@@ -79,41 +83,79 @@ const FileBackup = (() => {
   async function write() {
     if (!handle || status !== 'on' || newer) return false;
     if (writing) { dirty = true; return false; }
+    const linked = handle;
     writing = true;
     try {
-      const w = await handle.createWritable();
-      await w.write(payload());
-      await w.close();
-      setInfo({ name: handle.name, at: Date.now() });
-    } catch (e) { status = e && (e.name === 'NotAllowedError' || e.name === 'SecurityError') ? 'ask' : 'error'; }
-    writing = false;
-    if (dirty) { dirty = false; schedule(); }
-    if (status !== 'on' || (typeof route !== 'undefined' && route.view === 'settings')) repaint();
-    return status === 'on';
+      if (await checkNewer() || linked !== handle || status !== 'on') return false;
+      const w = await linked.createWritable();
+      try {
+        await w.write(payload());
+        if (linked !== handle || newer || status !== 'on') { await w.abort(); return false; }
+        await w.close();
+      } catch (e) { try { await w.abort(); } catch {} throw e; }
+      if (linked !== handle) return false;
+      const file = await linked.getFile();
+      if (linked === handle) setInfo({ name:linked.name, at:Date.now(), version:versionOf(file) });
+      return true;
+    } catch (e) {
+      if (linked === handle) status = e && (e.name === 'NotAllowedError' || e.name === 'SecurityError') ? 'ask' : 'error';
+      return false;
+    } finally {
+      writing = false;
+      if (dirty) { dirty = false; schedule(); }
+      if (status !== 'on' || (typeof route !== 'undefined' && route.view === 'settings')) repaint();
+    }
   }
   function schedule() { if (status !== 'on' || newer) return; clearTimeout(timer); timer = setTimeout(write, 1200); }
-  /* what the file holds right now: { data, at } for a Studyspace backup, otherwise null */
-  async function peek() {
-    try {
-      const text = await (await handle.getFile()).text();
-      const data = text.trim() ? JSON.parse(text) : null, st = data && data.app === 'studyspace-orbit' && data.state;
-      return st && typeof st === 'object' ? { data, at: st.updatedAt || 0 } : null;
-    } catch (e) { return null; }
+
+  const versionOf = file => file.lastModified + '/' + file.size;
+  async function peek(h = handle, file = null) {
+    file = file || await h.getFile();
+    if (!file.size) return null;
+    let data;
+    try { data = JSON.parse(await file.text()); } catch { /* rejected below */ }
+    if (data?.app !== 'studyspace-orbit' || !readablePlanner(data.state)) {
+      throw new Error('Choose an empty file or a Studyspace backup. This file was left unchanged.');
+    }
+    return { data, at:data.state.updatedAt || 0, version:versionOf(file) };
   }
-  /* the file was changed somewhere else (another computer, through a synced folder): offer to load it */
+
+  /* Detect a change made outside the app even when both computers edited
+     the planner, or a cloud folder restored a file with an older timestamp. */
   async function checkNewer() {
-    const found = handle && status === 'on' ? await peek() : null;
-    newer = found && found.at > (state.updatedAt || 0) + 2000 ? found : null;
-    if (newer) repaint();
+    const h = handle;
+    if (!h || status !== 'on' || writing && newer) return !!newer;
+    try {
+      const file = await h.getFile(), previous = info();
+      if (h !== handle) return true;
+      if (previous?.version === versionOf(file) && !previous.needsChoice) return false;
+      const found = await peek(h, file);
+      if (h !== handle) return true;
+      newer = found && (previous?.needsChoice || previous?.version || !previous?.at ||
+        found.at > (state.updatedAt || 0) + 2000) ? found : null;
+      if (newer) repaint();
+    } catch (e) {
+      if (h !== handle) return true;
+      newer = null;
+      status = e?.name === 'NotAllowedError' || e?.name === 'SecurityError' ? 'ask' : 'error';
+      repaint(); return true;
+    }
     return !!newer;
   }
-  function loadNewer() {
-    if (!newer) return;
-    const d = newer.data; newer = null;
-    replaceState(d.state);
-    toastUndo(t('Loaded the workspace from {name}', { name: handle ? handle.name : t('the backup file') }));
+  function acceptVersion() {
+    const file = newer;
+    if (!file) return null;
+    setInfo({ ...info(), needsChoice:false, version:file.version });
+    newer = null;
+    return file;
   }
-  function keepMine() { newer = null; write(); repaint(); }
+  function loadNewer() {
+    const file = acceptVersion();
+    if (!file) return;
+    replaceState(file.data.state);
+    toastUndo(t('Loaded the planner from {name}', { name: handle ? handle.name : t('the backup file') }));
+  }
+  function keepMine() { if (acceptVersion()) write(); repaint(); }
 
   return {
     supported, init, choose, openExisting, adopt, reconnect, stop, write, schedule, checkNewer, loadNewer, keepMine, peek,
@@ -124,18 +166,18 @@ const FileBackup = (() => {
   };
 })();
 
-/* ── the pieces of interface: a row in Settings → Your data, and a banner when the file needs attention ── */
+/* ── the pieces of interface: a row in Settings → Your planner, and a banner when the file needs attention ── */
 function fileBackupRow() {
-  if (!FileBackup.supported) return html`<div class="set-row"><div class="grow"><div class="h3">${t('Save to a file automatically')}</div><div class="small muted">${t('Available in Chrome and Edge on a computer. Here, use Export now and then.')}</div></div></div>`;
+  if (!FileBackup.supported) return html`<div class="set-row"><div class="grow"><div class="h3">${t('Save to a file automatically')}</div><div class="small muted">${t('Available in Chrome and Edge on a computer. Here, use Save a copy now and then.')}</div></div></div>`;
   const st = FileBackup.status, name = FileBackup.name, at = FileBackup.savedAt, nw = FileBackup.newer;
-  if (nw) return html`<div class="set-row fb-row"><div class="grow"><div class="h3">${t('{name} already holds a workspace', { name })}</div><div class="small muted">${t('Saved {d}. Load it here, or replace it with what is on this device?', { d: fmtStamp(nw.at) })}</div></div>
+  if (nw) return html`<div class="set-row fb-row"><div class="grow"><div class="h3">${t('{name} already holds a planner', { name })}</div><div class="small muted">${t('Saved {d}. Load it here, or replace it with what is on this device?', { d: fmtStamp(nw.at) })}</div></div>
     <div class="set-ctl row wrap"><button class="btn" data-act="fb-keep">${t('Replace the file')}</button><button class="btn primary" data-act="fb-load">${t('Load it')}</button></div></div>`;
   if (st === 'off') return html`<div class="set-row fb-row"><div class="grow"><div class="h3">${t('Save to a file automatically')}</div><div class="small muted">${t('Pick a file once — a folder kept in sync by iCloud Drive or Google Drive works well — and every change is saved to it a moment later. Nothing to remember.')} <button class="linkbtn" data-act="fb-open">${t('Open a backup file you already have')}</button></div></div>
     <div class="set-ctl"><button class="btn primary" data-act="fb-choose">${icon('folder', 15)}${t('Choose a file')}</button></div></div>`;
   const head = st === 'on' ? html`<span class="fb-dot ok"></span>${t('Saving to {name}', { name })}` : st === 'ask' ? html`<span class="fb-dot warn"></span>${t('{name} is waiting for your OK', { name })}` : html`<span class="fb-dot bad"></span>${t('Could not write to {name}', { name })}`;
   const sub = st === 'on' ? (at ? t('Last saved {d}. Every change is written a moment after you make it.', { d: fmtStamp(at) }) : t('Every change is written a moment after you make it.'))
     : st === 'ask' ? t('After a restart the browser asks before it writes to your file again. Choose “Allow on every visit” to stop it asking.')
-    : t('The file may have been moved or the disk is full. Try again, or choose another file.');
+    : t('The file could not be read or updated. Check the backup, or stop and choose a new file.');
   return html`<div class="set-row fb-row"><div class="grow"><div class="h3 fb-head">${head}</div><div class="small muted">${sub}</div></div>
     <div class="set-ctl row wrap">${st === 'on' ? '' : html`<button class="btn primary" data-act="fb-reconnect">${st === 'ask' ? t('Reconnect') : t('Try again')}</button>`}<button class="btn" data-act="fb-stop">${t('Stop')}</button></div></div>`;
 }
@@ -148,8 +190,8 @@ function fileBackupBanner() {
   const st = FileBackup.status, name = FileBackup.name, nw = FileBackup.newer;
   if (nw) return html`<div class="banner info" data-key="fb-banner">
     <span class="glyph" style="--c:var(--accent)">${icon('download', 17)}</span>
-    <div class="grow"><b>${t('A newer copy is in {name}', { name })}</b><div class="small muted">${t('Saved {d} — probably on another computer.', { d: fmtStamp(nw.at) })}</div></div>
-    <button class="btn sm ghost" data-act="fb-keep">${t('Keep this one')}</button>
+    <div class="grow"><b>${t('Another copy is in {name}', { name })}</b><div class="small muted">${t('Saved {d}. Choose which copy to use.', { d: fmtStamp(nw.at) })}</div></div>
+    <button class="btn sm ghost" data-act="fb-keep">${t('Replace file')}</button>
     <button class="btn sm primary" data-act="fb-load">${t('Load it')}</button>
   </div>`;
   if (st !== 'ask' && st !== 'error') return '';
@@ -161,9 +203,15 @@ function fileBackupBanner() {
   </div>`;
 }
 const fbFail = e => toast(t('That did not work: {m}', { m: String(e && e.message || e).slice(0, 80) }), { kind: 'danger' });
-ACT['fb-choose'] = () => FileBackup.choose().then(r => { if (r === 'on') toast(t('Saving to {name} from now on', { name: FileBackup.name })); }).catch(fbFail);
+ACT['fb-choose'] = () => FileBackup.choose().then(r => { if (r === 'on' && !FileBackup.newer) toast(t('Saving to {name} from now on', { name: FileBackup.name })); }).catch(fbFail);
 ACT['fb-open'] = () => FileBackup.openExisting().then(r => { if (r === 'on' && !FileBackup.newer) toast(t('Saving to {name} from now on', { name: FileBackup.name })); }).catch(fbFail);
 ACT['fb-reconnect'] = () => FileBackup.reconnect().then(ok => { if (ok && !FileBackup.newer) toast(t('Backup file reconnected')); }).catch(fbFail);
-ACT['fb-stop'] = () => { FileBackup.stop(); toast(t('The file stays where it is; Studyspace no longer writes to it.')); };
+ACT['fb-stop'] = () => { FileBackup.stop(); toast(t('Automatic saving stopped. The file stays where it is.')); };
 ACT['fb-load'] = () => FileBackup.loadNewer();
-ACT['fb-keep'] = () => FileBackup.keepMine();
+ACT['fb-keep'] = () => {
+  const selected = FileBackup.newer;
+  confirmModal('Replace the backup file?', 'This saves the planner in this browser over ' + FileBackup.name + '. The previous file contents will be lost.', 'Replace file', () => {
+    if (selected === FileBackup.newer) FileBackup.keepMine();
+    else toast('The file changed. Check the latest copy first.');
+  });
+};

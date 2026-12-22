@@ -1,0 +1,69 @@
+/* ───────────── the study timer ───────────── */
+.timer-pill { display: inline-flex; align-items: center; gap: 8px; min-height: 38px; padding: 5px 14px 5px 11px; border-radius: 19px; background: var(--wing); color: var(--on-wing); font-size: 16px; font-weight: 720; font-variant-numeric: tabular-nums; text-decoration: none; }
+.timer-pill i { width: 9px; height: 9px; border-radius: 50%; background: var(--on-wing); animation: beat 2s ease-in-out infinite; }
+.timer-pill.paused { background: var(--paper); color: var(--ink); box-shadow: inset 0 0 0 1.5px var(--box); } .timer-pill.paused i { border-radius: 2px; background: var(--soft); animation: none; }
+.timer-pill.rest { background: var(--sky); color: var(--ink); } .timer-pill.rest i { background: var(--pen); }
+@keyframes beat { 50% { opacity: .35; } }
+
+.fc-live { max-width: 680px; margin: 0 auto; }
+.fc-face { display: grid; justify-items: center; margin-bottom: 28px; }
+.fc-sky { width: 100%; height: auto; overflow: visible; }
+.fc-way, .fc-done { fill: none; stroke-width: 2.5; stroke-linecap: round; }
+.fc-way { stroke: var(--box); stroke-dasharray: 1 11; opacity: .75; }
+.fc-done { stroke: var(--pen); stroke-width: 3.5; }
+.fc-bird .bird { filter: drop-shadow(0 7px 6px rgba(23, 34, 77, .2)); }
+.paused .fc-bird, .paused .fc-done { opacity: .5; }
+.fc-clock { margin-top: -6px; font-size: clamp(84px, 25vw, 148px); font-weight: 760; line-height: 1; letter-spacing: -.055em; }
+.paused .fc-clock { color: var(--soft); }
+.fc-word { min-height: 24px; margin: 8px 0 18px; color: var(--soft); font-size: 17px; text-align: center; text-wrap: balance; }
+.fc-ctl { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.fc-ctl .btn { min-height: 48px; } .fc-ctl .primary { min-width: 124px; }
+
+.fc-job { margin-bottom: 30px; padding: 14px 0 6px 20px; }
+.fc-job > .hw { align-items: start; }
+.fc-sub { display: flex; align-items: center; gap: 9px; font-weight: 700; } .fc-sub span { margin-left: auto; padding-left: 10px; color: var(--soft); font-size: 15px; font-weight: 500; }
+.fc-what h2 { margin: 4px 0 8px; font-size: 21px; line-height: 1.32; overflow-wrap: anywhere; } .fc-job .hw.done h2 { color: var(--soft); }
+.fc-job > .hw > .tick { margin-top: 18px; }
+.fc-notes { padding: 0 20px 10px 0; color: var(--soft); white-space: pre-line; overflow-wrap: anywhere; }
+.fc-job .hw-links { margin: 0 20px 10px 0; }
+.fc-steps li { border-top: 1px solid var(--line); }
+.fc-edit { display: block; padding: 10px 0 12px; font-size: 15px; }
+
+.fc-pick .row[aria-pressed="true"] { background: color-mix(in srgb, var(--sky) 60%, transparent); }
+.fc-radio { width: 22px; height: 22px; border: 2px solid var(--box); border-radius: 50%; }
+[aria-pressed="true"] > .fc-radio { border: 7px solid var(--fill); }
+.fc-or { margin: 16px 0 10px; font-size: 15px; }
+.fc-go { min-width: 200px; min-height: 52px; font-size: 17px; }
+.fc-sound { display: grid; gap: 12px; }
+.fc-volume { display: flex; align-items: center; gap: 12px; max-width: 320px; color: var(--soft); } .fc-volume input { flex: 1; min-height: 36px; accent-color: var(--fill); }
+.fc-week { margin-top: 12px; } .fc-prefs .check { font-size: 15px; line-height: 1.35; }
+.row-title .dot { margin-right: 5px; }
+
+/* while the clock runs the page is just the work */
+.in-focus .tabs, .in-focus .capture { display: none; }
+@media (min-width: 860px) { .in-focus .topbar > .tools { margin-left: auto; } .fc-sky { margin-top: -10px; } .fc-job { padding-left: 26px; } }
+
+.fc-setup .fc-go { margin-bottom: 24px; }
+.fc-pick .row[aria-pressed="true"] { background: color-mix(in srgb, var(--sky) 60%, var(--paper)); }
+.fc-choose { margin-top: 10px; }
+.fc-choose summary { min-height: 44px; display: list-item; font-size: 16px; padding: 10px 2px; }
+.fc-choose .pills { padding: 6px 0; }
+.fc-choose summary::after { content: none; }
+.fc-free { min-height: 42px; font-size: 15px; }
+.fc-more { margin: 10px 0; }
+.fc-free[aria-pressed=true] { font-weight: 700; text-decoration: underline; text-underline-offset: 5px; }
+.in-focus.capturing .capture { display: block; }
+@media(max-width: 599px) {
+  .fc-setup .fc-go { width: 100%; }
+  .fc-setup .block { margin-bottom: 20px; }
+  .fc-setup .block-head { margin-bottom: 8px; }
+}
+
+
+.fc-pad { margin: 18px 0 26px; }
+.fc-job + .fc-pad { margin-top: -14px; }
+.fc-pad.fold > summary { min-height: 52px; padding: 12px 18px; font-size: 16px; gap: 10px; }
+.fc-pad > div { padding: 0 16px 8px; }
+.fc-pad textarea { resize: vertical; min-height: 126px; line-height: 1.55; }
+.fc-pad-actions { display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; min-height:44px; }
+.fc-pad-actions :is(a, button) { display: inline-flex; align-items: center; gap: 5px; min-height:44px; font-size:15px; }

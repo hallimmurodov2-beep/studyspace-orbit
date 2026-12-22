@@ -23,16 +23,16 @@ function eduAlertSetting() {
 }
 function eduAlertControls() {
   if (!eduPublished || SANDBOX) return '';
-  if (!eduDeviceId) return html`<p class="small muted">For notifications while Orbit is closed, sign in with Keep me signed in on this device selected.</p>`;
+  if (!eduDeviceId) return html`<p class="small muted">For notifications while Studyspace is closed, sign in with Keep me signed in on this device selected.</p>`;
   const setting = eduAlertSetting();
   const on = setting?.device === eduDeviceId && !setting.stopping;
   const supported = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
-  if (setting && (setting.stopping || setting.device !== eduDeviceId)) return html`<p class="small muted">Turning off alerts when Orbit reconnects. <button class="btn sm" data-act="edu-alert-stop">Retry</button></p>`;
-  if (!supported && !on) return html`<p class="small muted">For alerts on iPhone, add Orbit to your Home Screen and open it there. This browser currently has no push notification support.</p>`;
+  if (setting && (setting.stopping || setting.device !== eduDeviceId)) return html`<p class="small muted">Turning off alerts when Studyspace reconnects. <button class="btn sm" data-act="edu-alert-stop">Retry</button></p>`;
+  if (!supported && !on) return html`<p class="small muted">For alerts on iPhone, add Studyspace to your Home Screen and open it there. This browser currently has no push notification support.</p>`;
   if (!on && eduPushFailure) return html`<p class="small muted">${eduPushFailure} <button class="btn sm" data-act="edu-alert-retry">Retry</button></p>`;
   if (!on && !eduPushSetup) return html`<p class="small muted">Preparing phone notifications…</p>`;
-  return html`<section class="card pad"><h2 class="h3">EduPage notifications</h2>
-    <p class="small muted">${on ? 'Alerts are on for this device.' : 'Allow Orbit to keep an encrypted school session and check about every ten minutes while the app is closed. Alerts show counts for new grades and upcoming science homework.'}</p>
+  return html`<section class="sheet pad ed-panel"><h2 class="h3">EduPage notifications</h2>
+    <p class="small muted">${on ? 'Alerts are on for this device.' : 'Allow Studyspace to keep an encrypted school session and check about every ten minutes while the app is closed. Alerts show counts for new grades and upcoming science homework.'}</p>
     <button class="btn sm" data-act="${on ? 'edu-alert-stop' : 'edu-alert-enable'}" ${edu.busy ? raw('disabled') : ''}>${on ? 'Turn off alerts' : 'Enable alerts'}</button></section>`;
 }
 
@@ -84,7 +84,7 @@ async function stopEduAlerts(device) {
   })().catch(() => {}); // The server can still remove a device when the browser subscription has expired.
   const response = await fetch(eduEndpoint('alert-stop'), {method:'POST', credentials:'omit', cache:'no-store',
     headers:{'Content-Type':'application/json'}, body:JSON.stringify({device})});
-  if (!response.ok) throw new Error('Orbit will retry turning off alerts when it reconnects.');
+  if (!response.ok) throw new Error('Studyspace will retry turning off alerts when it reconnects.');
   await browserStop;
   if (eduAlertSetting()?.device === device) localStorage.removeItem(EDU_ALERT_KEY);
 }
@@ -107,7 +107,7 @@ ACT['edu-alert-enable'] = () => eduWork('Setting up notifications…', async () 
   try {
     subscription = await eduPushSetup.registration.pushManager.subscribe({userVisibleOnly:true, applicationServerKey:eduPushSetup.key});
   } catch (err) {
-    if (err.name === 'NotAllowedError') throw new Error('Allow notifications for Orbit in your phone settings to receive alerts.');
+    if (err.name === 'NotAllowedError') throw new Error('Allow notifications for Studyspace in your phone settings to receive alerts.');
     throw err;
   }
   const old = eduAlertSetting();

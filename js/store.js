@@ -7,7 +7,7 @@ const PREVIEW = new URLSearchParams(location.search).has('preview');
 const SANDBOX = PREVIEW || /[?&]sandbox\b/.test(location.search);
 const STORE_KEY = PREVIEW ? 'studyspace.orbit.preview' : SANDBOX ? 'studyspace.orbit.sandbox' : 'studyspace.orbit.v1';
 const BACKUP_KEY = PREVIEW ? STORE_KEY + '.backups' : SANDBOX ? 'studyspace.orbit.sandbox.backups' : 'studyspace.orbit.backups';
-const APP_VERSION = '7.1';
+const APP_VERSION = '8.0';
 
 const PALETTE = ['#7b6cff', '#3d8bff', '#16b8c9', '#2fbf71', '#9ccc3c', '#f2b92f', '#ff8a3d', '#ff5d5d', '#ff5c9a', '#c264ff', '#8a94ab', '#b08968'];
 const ACCENTS = { cosmos:'#5253db', lagoon:'#0a8c80', violet: '#7b6cff', blue: '#3d8bff', teal: '#14b8a6', green: '#2fbf71', orange: '#ff8a3d', pink: '#ff5c9a' };
@@ -17,11 +17,14 @@ function freshState() {
     v: 2, createdAt: Date.now(), updatedAt: Date.now(),
     profile: { name: '', school: '', grade: '', onboarded: false },
     settings: {
-      theme: 'auto', accent: 'cosmos', stillSky: false,
+      theme:'auto', pen:'blue', highlight:'gold', paper:'plain', accent:'cosmos', stillSky:false,
       focusMin: 25, shortMin: 5, longMin: 15, longEvery: 4, autoBreak: true,
       dailyGoal: 90, windowStart: '15:00', windowEnd: '21:00',
       dayStart: 7, dayEnd: 23,
       remindAt: '',                     // evening homework reminder, 'HH:MM' or off
+      freeDays: [],                     // weekdays (1–5) without lessons, so nobody is asked about them
+      bells: null,                      // [['08:00', '08:45'], …] once they are written down
+      noTimetable: false,               // "skip the timetable"
       gradeScale: 10, newPerDay: 15, sound: true, ambience: 'off', volume: 0.5, notify: false,
     },
     availability: [], subjects: [], tasks: [], projects: [], lessons: [], events: [], exams: [],
@@ -31,6 +34,7 @@ function freshState() {
     goals: {},                           // the mark aimed for: { subjectId: { termId: mark } }
     daysOff: [],                         // holidays and breaks: [{ id, name, start, end }] (dates inclusive)
     changes: {},                         // one-day timetable changes: { 'YYYY-MM-DD': { lessonId: '' = cancelled | subjectId = replaced by } }
+    noHomework: {},                      // lessons checked and found to have nothing set: { 'YYYY-MM-DD|subjectId': 1 }
     meta: { lastExport: 0, backupSnooze: 0, lastRemind: '' },   // bookkeeping that undo never rolls back
     reviewLog: {}, newLog: {},
     timer: { mode: 'focus', status: 'idle', flow: false, total: 0, acc: 0, segStart: 0, taskId: '', blockId: '', subjectId: '', cycle: 0, startedAt: 0 },
@@ -39,6 +43,10 @@ function freshState() {
 
 let state = freshState();
 let storageOK = true, localSaved = false;
+let recovery = null;
+// Exact baseline for a second tab's edits during the debounced save window.
+// Reuse the serialized copy we already wrote instead of copying on each key.
+let lastStored = null;
 const undoStack = [];
 let _renderHook = () => {};
 
@@ -48,6 +56,9 @@ function normalizeState(s) {
   out.profile = { ...f.profile, ...(s.profile || {}) };
   out.settings = { ...f.settings, ...(s.settings || {}) };
   delete out.settings.lang;                                        // the interface is English only
+  /* version 7 never asked about empty weekdays. In a filled-in timetable they are free, not forgotten. */
+  const free = s.settings?.freeDays, taught = new Set((Array.isArray(s.lessons) ? s.lessons : []).map(l => l && l.day));
+  out.settings.freeDays = Array.isArray(free) ? free.filter(d => Number.isInteger(d) && d >= 1 && d <= 7) : taught.size >= 3 ? [1, 2, 3, 4, 5].filter(d => !taught.has(d)) : [];
   out.timer = { ...f.timer, ...(s.timer || {}) };
   out.meta = { ...f.meta, ...(s.meta && typeof s.meta === 'object' && !Array.isArray(s.meta) ? s.meta : {}) };
   for (const k of ['availability', 'subjects', 'tasks', 'projects', 'lessons', 'events', 'exams', 'grades', 'decks', 'cards', 'sessions', 'notes', 'quizLog', 'bagItems', 'resources'])
@@ -68,33 +79,85 @@ function normalizeState(s) {
   out.terms = out.terms.filter(x => x && isYmd(x.start) && isYmd(x.end));
   /* v1 → v2: the 1–10 scale became the default; switch over when no grades were recorded yet */
   if ((s.v || 1) < 2) { if (out.settings.gradeScale === 5 && !out.grades.length) out.settings.gradeScale = 10; out.v = 2; }
-  for (const k of ['reviewLog', 'newLog', 'termMarks', 'goals', 'changes', 'packing']) if (!out[k] || typeof out[k] !== 'object' || Array.isArray(out[k])) out[k] = {};
+  for (const k of ['reviewLog', 'newLog', 'termMarks', 'goals', 'changes', 'packing', 'noHomework']) if (!out[k] || typeof out[k] !== 'object' || Array.isArray(out[k])) out[k] = {};
   out.daysOff = (Array.isArray(out.daysOff) ? out.daysOff : []).filter(x => x && isYmd(x.start) && isYmd(x.end) && x.end >= x.start).map(x => ({ id: x.id || uid(), name: String(x.name || ''), start: x.start, end: x.end }));
   for (const d of Object.keys(out.changes)) if (!isYmd(d) || !out.changes[d] || typeof out.changes[d] !== 'object' || !Object.keys(out.changes[d]).length) delete out.changes[d];
+  /* "nothing set" only matters for lessons still ahead; a month of history is plenty */
+  const oldest = addDays(todayStr(), -30);
+  for (const k of Object.keys(out.noHomework)) if (!isYmd(k.slice(0, 10)) || k[10] !== '|' || k < oldest) delete out.noHomework[k];
   if (typeof normalizeQuizLog === 'function') out.quizLog = normalizeQuizLog(out.quizLog);
   if (typeof normalizeBag === 'function') normalizeBag(out);
   if (out.timer.followQueue && typeof primeQueue==='function') primeQueue(out);
   return out;
 }
 
+// Older planners can omit newer collections. Reject invalid records before
+// they can replace a working planner or get copied into a linked backup.
+function readablePlanner(data) {
+  const lists = ['tasks','subjects','lessons','exams','events','grades','decks','cards','sessions','notes'];
+  return Array.isArray(data?.tasks) && lists.every(k => data[k] == null ||
+    (Array.isArray(data[k]) && data[k].every(row => row && typeof row === 'object' && !Array.isArray(row))));
+}
+function parseStoredPlanner(text) {
+  const data = JSON.parse(text);
+  if (!readablePlanner(data)) throw new Error('Unreadable planner');
+  return normalizeState(data);
+}
 function loadState() {
   if (PREVIEW) return;
+  let rawStr;
   try {
-    const rawStr = localStorage.getItem(STORE_KEY);
-    if (rawStr) { state = normalizeState(JSON.parse(rawStr)); localSaved = true; }
+    rawStr = localStorage.getItem(STORE_KEY);
+    if (rawStr !== null) { state = parseStoredPlanner(rawStr); localSaved = true; lastStored = rawStr; }
   } catch (e) {
     storageOK = false;
-    console.error('Could not read saved data', e);
+    // Do not allow a new empty planner to replace a damaged one locally,
+    // in device sync or in a linked file. Storage being blocked is separate.
+    if (typeof rawStr === 'string') recovery = { original:rawStr };
   }
   applySettings();
 }
 
 let _saveTimer = 0;
-function saveNow() {
-  if (PREVIEW) return;
+function readOtherTab(text, pending) {
+  if (recovery || text === null || text === lastStored) return;
+  const incoming = parseStoredPlanner(text);
+  const prior = lastStored ? JSON.parse(lastStored) : freshState();
+  if (pending && typeof mergeDocs === 'function' && incoming.meta.replacedAt === prior.meta?.replacedAt) {
+    // Preserve an unfinished edit just as we would for two offline devices.
+    // Timer and backup preferences belong to this browser, not device sync.
+    const newer = incoming.updatedAt > state.updatedAt;
+    state = normalizeState({
+      ...mergeDocs(syncDoc(prior), syncDoc(state), syncDoc(incoming), newer),
+      timer: pick3(prior.timer, state.timer, incoming.timer, newer),
+      meta: mergeObj(prior.meta, state.meta, incoming.meta, newer),
+      updatedAt: Math.max(incoming.updatedAt, state.updatedAt)
+    });
+  } else {
+    if (incoming.meta.replacedAt !== prior.meta?.replacedAt) {
+      if(typeof clearStudyDrafts==='function')clearStudyDrafts();
+      if(typeof Capture!=='undefined')Capture.reset();
+      if(typeof Week!=='undefined')Week.reset();
+      if(typeof Builder!=='undefined')Builder.reset();
+      if(typeof closeAllModals==='function')closeAllModals();
+    }
+    state = incoming;
+  }
+  if (state.timer.status !== 'running' && typeof Sound !== 'undefined') Sound.stop();
+  lastStored = text;
+  localSaved = true;
+  undoStack.length = 0;
+  applySettings();
+  _renderHook();
+}
+function saveNow({ replace = false } = {}) {
+  if (PREVIEW || recovery) return;
   const wasSavingOK = storageOK;
+  const pending = !!_saveTimer;
   clearTimeout(_saveTimer); _saveTimer = 0;
   try {
+    if (replace) state.meta.replacedAt = Date.now();
+    else if (pending) readOtherTab(localStorage.getItem(STORE_KEY), true);
     const data = JSON.stringify(state);
     try { localStorage.setItem(STORE_KEY, data); }
     catch (error) {
@@ -103,7 +166,7 @@ function saveNow() {
       localStorage.removeItem(reviewKey);
       localStorage.setItem(STORE_KEY, data);
     }
-    storageOK = true; localSaved = true;
+    storageOK = true; localSaved = true; lastStored = data;
     dailyBackup();
     if (typeof FileBackup !== 'undefined') FileBackup.schedule();          // the linked backup file follows a moment later
     if (typeof Sync !== 'undefined') Sync.schedule();                      // and so do the other devices, when sync is on
@@ -126,7 +189,12 @@ function dailyBackup() {
     localStorage.setItem(BACKUP_KEY, JSON.stringify(list));
   } catch (e) { /* backups are best-effort */ }
 }
-function listBackups() { try { return JSON.parse(localStorage.getItem(BACKUP_KEY) || '[]'); } catch (e) { return []; } }
+function listBackups() {
+  try {
+    const list = JSON.parse(localStorage.getItem(BACKUP_KEY) || '[]');
+    return Array.isArray(list) ? list.filter(x => isYmd(x?.day) && typeof x.data === 'string') : [];
+  } catch (e) { return []; }
+}
 
 /* Every mutation goes through commit(): snapshot for undo → mutate → save → render. */
 function commit(fn, opts = {}) {
@@ -153,11 +221,15 @@ function undo() {
   return true;
 }
 function replaceState(next) {
+  if(typeof clearStudyDrafts==='function')clearStudyDrafts();
+  if(typeof Capture!=='undefined')Capture.reset();
+  if(typeof Focus!=='undefined')Focus.reset();
+  if(typeof Week!=='undefined')Week.reset();
   const { timer, ...rest } = state;
   undoStack.push(JSON.stringify(rest));
   state = normalizeState(next);
   applySettings();
-  saveNow();
+  saveNow({ replace:true });
   _renderHook();
 }
 
@@ -168,19 +240,20 @@ function applySettings() {
   const root = document.documentElement;
   root.dataset.theme = th;
   root.dataset.accent = s.accent;
+  root.dataset.paper=s.paper||'plain';
+  root.dataset.pen=s.pen||'blue';
+  root.dataset.highlight=s.highlight||'gold';
   root.lang = 'en';
   const meta = $('meta[name="theme-color"]');
-  if (meta) meta.content = th === 'dark' ? '#10121d' : '#f6f7fb';
+  if (meta) meta.content = th === 'dark' ? '#0E1533' : '#EEF2FC';
 }
 
 /* cross-tab: another tab saved → adopt it */
 window.addEventListener('storage', e => {
-  if (e.key !== STORE_KEY || !e.newValue) return;
+  if (PREVIEW || e.key !== STORE_KEY || !e.newValue) return;
   try {
-    state = normalizeState(JSON.parse(e.newValue));
-    undoStack.length = 0; // Snapshots predate the other tab's work.
-    applySettings();
-    _renderHook();
+    // Events can be queued while the tab is hidden. Always take the latest.
+    readOtherTab(localStorage.getItem(STORE_KEY), !!_saveTimer);
   } catch (err) { /* Ignore unreadable updates. */ }
 });
 window.addEventListener('pagehide', () => { if (_saveTimer) saveNow(); });
@@ -357,7 +430,8 @@ function applyTaskStatus(s, id, done) {
       task.repeat = 'none';
     }
   } else { task.status = 'todo'; task.doneAt = 0; }
-  if (s.timer?.followQueue) primeQueue(s);
+  if (s.timer?.followQueue && typeof primeQueue === 'function') primeQueue(s);   // planners from 7.1 may still carry a queue
+  for(const e of s.events)if(e.homeworkPlan && e.taskId===id)e.done=toDone;
   if (task.sourceNoteId && typeof syncNoteChecks === 'function') syncNoteChecks(s, task);
   return nextDue;
 }
@@ -572,7 +646,7 @@ function gradeLevel(value, max) {
 /* ───────────── backup export / import ───────────── */
 function exportBackup() {
   const stamp = todayStr();
-  downloadFile(`studyspace-orbit-${stamp}.json`, JSON.stringify({ app: 'studyspace-orbit', exportedAt: new Date().toISOString(), state }, null, 1));
+  downloadFile(`studyspace-${stamp}.json`, JSON.stringify({ app: 'studyspace-orbit', exportedAt: new Date().toISOString(), state }, null, 1));
   commit(s => { s.meta.lastExport = Date.now(); }, { noUndo: true });
 }
 /* a reminder is worth showing once there is something to lose and no recent copy outside the browser */
@@ -592,7 +666,7 @@ function buildICS(now = new Date()) {
   const stamp = now.toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');
   const fold = line => { const out = []; let s = line; while (s.length > 74) { out.push(s.slice(0, 74)); s = ' ' + s.slice(74); } out.push(s); return out.join('\r\n'); };
   const ev = (uidv, props) => ['BEGIN:VEVENT', 'UID:' + uidv + '@studyspace-orbit', 'DTSTAMP:' + stamp, ...props, 'END:VEVENT'];
-  const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Studyspace Orbit//EN', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH', 'X-WR-CALNAME:Studyspace'];
+  const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Studyspace//EN', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH', 'X-WR-CALNAME:Studyspace'];
   const ts = state.terms.slice().sort((a, b) => a.start.localeCompare(b.start));
   const yearEnd = ts.length && ts[ts.length - 1].end >= today ? ts[ts.length - 1].end : addDays(today, 180);
   const BYDAY = ['', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA', 'SU'];

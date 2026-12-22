@@ -131,6 +131,8 @@ function parseBells(text) {
 }
 /* the bell times this timetable already uses, or a usual school day */
 function currentBells(lessons = state.lessons) {
+  const own = state.settings.bells;                                   // written down in Settings
+  if (Array.isArray(own) && own.length && own.every(b => Array.isArray(b) && isTime(b[0]) && isTime(b[1]) && b[0] < b[1])) return own;
   const byStart = new Map(), count = {};
   for (const l of lessons) { if (!byStart.has(l.start)) byStart.set(l.start, l.end); count[l.start] = (count[l.start] || 0) + 1; }
   let list = [...byStart.entries()].sort((a, b) => a[0].localeCompare(b[0]));
