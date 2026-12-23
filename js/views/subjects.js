@@ -54,7 +54,7 @@ function subjectsHome() {
       <div class="statline"><div><b class="num">${st.open}</b><span>${tn(st.open, 'Open task', 'Open tasks')}</span></div><div><b class="num">${fmtDur(st.week)}</b><span>${t('This week')}</span></div><div><b class="num">${st.cards}</b><span>${tn(st.cards, 'Card', 'Cards')}</span></div></div>
       <div class="subject-next small">
         ${due && due.due <= addDays(todayStr(), 2) && (!st.exam || due.due < st.exam.date)
-          ? html`${icon('tasks',16)}<span class="trunc" title="${due.title}">${due.title}</span><b>${due.due < todayStr() ? 'Overdue' : 'Due '+relDay(due.due).toLowerCase()}</b>`
+          ? html`${icon('tasks',16)}<span class="trunc" title="${due.title}">${due.title}</span><b>${due.due < todayStr() ? 'Overdue' : 'Due '+dayIn(due.due)}</b>`
           : st.exam ? html`${icon('exam', 16)}<span class="trunc" title="${st.exam.title}">${st.exam.title}</span><b>${daysAway(diffDays(st.exam.date, todayStr()))}</b>` :
            html`${icon('calendar', 15)}<span class="trunc">${subjectNextClass(s.id) || t('No class scheduled')}</span>`}
         ${icon('arrow', 16, 'subject-arrow')}

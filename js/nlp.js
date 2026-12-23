@@ -26,6 +26,30 @@ function nlpFutureDate(day, month, year) {
   return ymd(d);
 }
 
+/* "ex 4.12", "№3.2" and "Geometry 4.12" are exercise numbers; "15.01" and "for 4.12" are dates.
+   Only the words around the number tell them apart, so an unclear one stays in the title. */
+const WORK_NUMBER = /(?:^|[\s(])(?:ex|exs|exercises?|no|nos|n|nr|num|numbers?|p|pp|pages?|ch|chapters?|units?|sections?|sec|tasks?|problems?|questions?|q|lessons?|topics?|parts?|paragraphs?|para|theorems?|rules?|tables?|figures?|fig|#|№|§)[.:]?$/i;
+function isWorkNumber(before, after, day, month, monthText) {
+  if (WORK_NUMBER.test(before) || /[№§#]$/.test(before)) return true;
+  if (/\d\s*(?:[,;&+–—-]|and|or|to)$/i.test(before) || /^(?:[,;&+–—-]|and|or|to)\s*\d/i.test(after)) return true;   // part of a list or range
+  if (!before || !(findSubjectByText(before.replace(/[:,–—-]\s*$/, '')) || subjectFromFirstWord(before))) return false;
+  // Straight after a subject, a date must be written like one and still be ahead.
+  const date = nlpFutureDate(day, month - 1, 0);
+  return monthText.length < 2 || !date || date < todayStr() || diffDays(date, todayStr()) > 60;
+}
+/* "phys worksheet", "Chem: p. 40" and "Maths ex 5" name a subject the way students write it */
+const NOT_A_SUBJECT = new Set(['his', 'the', 'for', 'per', 'pro', 'out', 'inform', 'art', 'lit', 'sport']);
+function subjectFromFirstWord(text) {
+  const word = (text.match(/^\s*(\p{L}+)/u) || [])[1] || '', w = word.toLowerCase();
+  if (NOT_A_SUBJECT.has(w) || w.length < 2 || (w.length < 3 && word !== word.toUpperCase())) return null;
+  const starts = w.length < 3 ? [] : state.subjects.filter(s => s.name.toLowerCase().startsWith(w));
+  const single = starts.filter(s => !/\s/.test(s.name.trim()));      // "phys" is Physics, not Physical education
+  if (single.length === 1 || starts.length === 1) return single[0] || starts[0];
+  if (starts.length) return null;                                      // "geo" could be Geometry or Geography
+  const key = Object.keys(SUBJECT_ALIASES).find(k => SUBJECT_ALIASES[k].includes(w));
+  return (key && state.subjects.find(s => subjectKeyOf(s.name) === key)) || null;
+}
+
 function parseQuick(input) {
   let s = ' ' + input.replace(/\s+/g, ' ') + ' ';
   const out = { title: '', due: '', est: 0, priority: 0, subjectId: '', repeat: 'none' };
@@ -39,7 +63,7 @@ function parseQuick(input) {
 
   take(/\s(\d+)h(\d{1,2})m(?=\s)/i, (m, h, min) => { out.est = +h * 60 + (+min); });
   take(/\s(\d+(?:[.,]\d+)?)\s?(?:h|hr|hrs|hours?)(?=\s)/i, (m, n) => { out.est += Math.round(parseFloat(n.replace(',', '.')) * 60); });
-  take(/\s(\d+)\s?(?:m|min|mins|minutes?)(?=\s)/i, (m, n) => { out.est += +n; });
+  take(/\s(\d+)\s?(m|min|mins|minutes?)(?=\s)/i, (m, n, unit) => { if (unit === 'm' && +n > 240) return false; out.est += +n; });   // "run 400 m"
 
   let nextClass = false;
   take(/\s(?:for |by )?(?:the )?next (?:class|lesson)(?=\s)/i, () => { nextClass = true; });
@@ -59,13 +83,17 @@ function parseQuick(input) {
   take(/\sin\s(\d+)\s(?:days?)(?=\s)/i, (m, n) => setDue(addDays(today, +n)));
   take(/\sin\s(\d+)\s(?:weeks?)(?=\s)/i, (m, n) => setDue(addDays(today, +n * 7)));
   take(/\s(?:next week)(?=\s)/i, () => setDue(addDays(weekStart(today), 7)));
-  take(new RegExp(`\\s${PRE}(\\d{1,2})[./](\\d{1,2})(?:[./](\\d{2,4}))?(?=\\s)`), (m, d, mo, y) => setDue(nlpFutureDate(+d, +mo - 1, y ? (+y < 100 ? 2000 + +y : +y) : 0)));
+  take(/\s((?:by|due|on|until|for)\s)?(\d{1,2})[./](\d{1,2})(?:[./](\d{2,4}))?(?=\s)/gi, (m, pre, d, mo, y, at, whole) =>
+    !pre && !y && isWorkNumber(whole.slice(0, at).trim(), whole.slice(at + m.length).trim(), +d, +mo, mo) ? false
+      : setDue(nlpFutureDate(+d, +mo - 1, y ? (+y < 100 ? 2000 + +y : +y) : 0)));
   take(new RegExp(`\\s${PRE}(\\d{1,2})(?:st|nd|rd|th)?\\s([\\p{L}]{3,})(?=\\s)`, 'giu'), (m, d, mon) => { const mi = nlpMonth(mon); return mi < 0 ? false : setDue(nlpFutureDate(+d, mi, 0)); });
   take(new RegExp(`\\s${PRE}([\\p{L}]{3,})\\s(\\d{1,2})(?:st|nd|rd|th)?(?=\\s)`, 'giu'), (m, mon, d) => { const mi = nlpMonth(mon); return mi < 0 ? false : setDue(nlpFutureDate(+d, mi, 0)); });
-  take(new RegExp(`\\s${PRE}(?:next\\s)?([\\p{L}]{2,})(?=\\s)`, 'giu'), (m, word) => {
+  take(new RegExp(`\\s${PRE}(?:next\\s)?([\\p{L}]{2,})(?=\\s)`, 'giu'), (m, word, at, whole) => {
     const w = word.toLowerCase();
     const wi = NLP_WD.findIndex(names => names.includes(w));
     if (wi < 0 || out.due) return false;
+    // "Bring sun cream": these two are ordinary words in the middle of a sentence.
+    if ((w === 'sun' || w === 'sat') && m.trim().toLowerCase() === w && whole.slice(0, at).trim() && whole.slice(at + m.length).trim()) return false;
     let delta = (wi + 1 - dow(today) + 7) % 7; if (delta === 0) delta = 7;
     out.due = addDays(today, delta);
   });
@@ -75,18 +103,24 @@ function parseQuick(input) {
     const lower = ' ' + out.title.toLowerCase() + ' ';
     const hit = state.subjects.slice().sort((a, b) => b.name.length - a.name.length)
       .find(sb => sb.name.length >= 3 && new RegExp(`[\\s(]${sb.name.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}[\\s:,.)-]`, 'u').test(lower));
-    if (hit) out.subjectId = hit.id;
+    out.subjectId = (hit || subjectFromFirstWord(out.title) || {}).id || '';
   }
   if (nextClass && !out.due && out.subjectId) out.due = nextLessonDate(out.subjectId);
   if (out.title) out.title = out.title.charAt(0).toUpperCase() + out.title.slice(1);
   return out;
 }
 
+/* Homework for a subject is due when that class next meets, so that is the date it gets
+   until the student types or picks another one. Work for a project or an exam has its own dates. */
+function homeworkDue(p, subjectId, defaults) {
+  if (!defaults.homework || p.due || (p.repeat && p.repeat !== 'none')) return '';
+  return nextLessonDate(subjectId);
+}
 /* chips that show the user what was understood, live as they type */
-function parsedChips(p) {
+function parsedChips(p, nextClass = false) {
   const chips = [];
   if (p.subjectId) chips.push(subjChip(p.subjectId));
-  if (p.due) chips.push(html`<span class="chip accent">${icon('calendar', 12)}${relDay(p.due)}</span>`);
+  if (p.due) chips.push(html`<span class="chip accent">${icon('calendar', 12)}${relDay(p.due)}${nextClass ? ' · next class' : ''}</span>`);
   if (p.est) chips.push(html`<span class="chip">${icon('clock', 12)}${fmtDur(p.est)}</span>`);
   if (p.priority) chips.push(html`<span class="chip ${p.priority === 3 ? 'danger' : p.priority === 2 ? 'warn' : ''}">${icon('flag', 12)}${t(PRIORITY[p.priority])}</span>`);
   if (p.repeat !== 'none') chips.push(html`<span class="chip">${icon('repeat', 12)}${t(REPEAT_LABEL[p.repeat])}</span>`);

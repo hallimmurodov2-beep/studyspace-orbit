@@ -964,7 +964,7 @@ function openEventModal(pre = {}, fromCalendar = false) {
         commit(() => { Object.assign(block, data, { done: !!d.done, auto: false }); });
         if (moved) toastUndo(t('Block moved to {day}, {start}–{end}', { day: fmtDate(data.date, 'short'), start: data.start, end: data.end }));
       }
-      else { commit(s => { s.events.push({ id: uid(), ...data, done: false, auto: false }); }); toastUndo(t('Block added to {day}', { day: relDay(d.date).toLowerCase() })); }
+      else { commit(s => { s.events.push({ id: uid(), ...data, done: false, auto: false }); }); toastUndo(t('Block added to {day}', { day: dayIn(d.date) })); }
     },
   });
 }

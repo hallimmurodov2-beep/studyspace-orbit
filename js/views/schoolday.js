@@ -31,7 +31,7 @@ function schoolHeader() {
   const review = info.phase==='after' || (!l && info.now>=900);
   return html`<a class="day-link ${active?'live':''}" data-key="day-link" href="#/day/${review?'review':'bells'}"
     aria-label="${active ? (info.current ? 'In class, ' : 'Next class, ') + subjName(l.subjectId) + (l.room ? ', room '+l.room : '') + '. Open school day' : review ? 'Open day review' : 'Open school day'}">
-    ${icon(active?'bell':review?'moon':'school',17)}
+    ${icon(active?'bell':review?'dusk':'school',17)}
     ${active ? html`<span class="trunc">${subjName(l.subjectId)}${l.room?' · '+l.room:''}</span>${bellTime(info.date,info.bell)}` : html`<span>${review?'Day review':'School day'}</span>`}
   </a>`;
 }
@@ -120,7 +120,7 @@ function reviewRow(task, bookings, today, scheduled) {
     <button type="button" class="check p${task.priority}" data-act="toggle-task" data-id="${task.id}" aria-label="Complete ${task.title}">${icon('check',13)}</button>
     <button class="grow review-title" data-act="open-task" data-id="${task.id}">
       <b>${task.title}</b>
-      <span>${task.subjectId?subjChip(task.subjectId):''}${task.due ? html`<small class="${pastDue?'late':''}">Due ${relDay(task.due).toLowerCase()}</small>`:''}
+      <span>${task.subjectId?subjChip(task.subjectId):''}${task.due ? html`<small class="${pastDue?'late':''}">Due ${dayIn(task.due)}</small>`:''}
         ${booking ? html`<small>${icon('clock',12)}${relDay(booking.date)} ${booking.start}</small>`
           : ''}${task.planned && task.planned!==booking?.date ? html`<small>${task.planned<today?'Missed plan':'Work'} · ${relDay(task.planned)}</small>`:''}</span>
     </button>
@@ -185,7 +185,7 @@ VIEWS.day = {
     const done = state.tasks.filter(x=>x.status==='done' && x.doneAt && ymd(new Date(x.doneAt))===date);
     return html`<div class="page-head daily-heading"><div>
       <h1 class="h1">My day</h1><div class="sub">${fmtDate(date,'long')}</div></div>
-      <div class="seg" role="group" aria-label="Day view">${[['bells','bell','School day'],['review','moon','Day review']].map(([key,ic,label])=>html`<button class="${(key==='review')===review?'on':''}" data-act="go" data-to="day/${key}" aria-pressed="${String((key==='review')===review)}">${icon(ic,16)}${label}</button>`)}</div>
+      <div class="seg" role="group" aria-label="Day view">${[['bells','bell','School day'],['review','dusk','Day review']].map(([key,ic,label])=>html`<button class="${(key==='review')===review?'on':''}" data-act="go" data-to="day/${key}" aria-pressed="${String((key==='review')===review)}">${icon(ic,16)}${label}</button>`)}</div>
     </div>
     <div class="daily-layout" data-key="day-${arg}">
       <div class="col">

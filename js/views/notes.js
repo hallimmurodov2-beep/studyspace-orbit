@@ -110,7 +110,7 @@ function updateNoteTasks(s, note, before) {
 }
 
 function noteTaskLabel(task) {
-  return isOpen(task) ? task.due ? 'Due '+ relDay(task.due) : 'In Tasks' : 'Completed';
+  return isOpen(task) ? task.due ? 'Due '+ dayIn(task.due) : 'In Tasks' : 'Completed';
 }
 // Every checklist control corresponds to a list item emitted by the Markdown renderer.
 function notePreview(note, follow) {

@@ -93,7 +93,7 @@ function openQueue(addId) {
         const query = searchText(find.value.trim()), added = new Set(draft.map(x=>x.taskId));
         const matches = available.filter(t=>!added.has(t.id) && searchText([t.title,subjName(t.subjectId)].join(' ')).includes(query));
         options.innerHTML = matches.length ? matches.map(t=>html`<button type="button" data-queue-add="${t.id}">
-          ${subjGlyph(t.subjectId,'sm')}<span class="grow">${t.title}<small>${[subjName(t.subjectId),t.due && 'Due '+relDay(t.due),fmtDur(queueHint(t))].filter(Boolean).join(' · ')}</small></span>${icon('plus',16)}
+          ${subjGlyph(t.subjectId,'sm')}<span class="grow">${t.title}<small>${[subjName(t.subjectId),t.due && 'Due '+dayIn(t.due),fmtDur(queueHint(t))].filter(Boolean).join(' · ')}</small></span>${icon('plus',16)}
         </button>`).join('') : '<p class="small muted">'+(query?'No matching tasks.':available.length?'All open tasks added.':'Add an assignment in Tasks to get started.')+'</p>';
       }
       function draw() {

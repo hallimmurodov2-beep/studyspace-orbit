@@ -42,6 +42,8 @@ function relDay(s) {
   if (pd(s).getFullYear() !== new Date().getFullYear()) return fmtDate(s, 'full');
   return fmtDate(s, 'short');
 }
+/* the same day inside a sentence: "due today", "due Thursday" */
+function dayIn(s) { return Math.abs(diffDays(s, todayStr())) <= 1 ? relDay(s).toLowerCase() : relDay(s); }
 /* minutes → "45m", "1h 20m" */
 function fmtDur(min) {
   min = Math.round(min);

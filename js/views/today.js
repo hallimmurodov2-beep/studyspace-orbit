@@ -94,23 +94,25 @@ function todaySession(slot, assignments) {
   const budget = Math.min(slot.available, choice.budget || state.settings.focusMin);
   const linked = slot.cur?.kind === 'event' && byId(state.tasks, slot.cur.taskId);
   const fixed = !!linked && isOpen(linked);
-  const tasks = fixed ? [linked] : assignments.tasks.filter(task => {
+  // Once today's work is done, homework for the next school day comes next.
+  const soon = new Set(fixed ? [] : upcomingHomework(today, assignments.tasks).ready);
+  const tasks = fixed ? [linked] : [...assignments.tasks.filter(task => {
     const block = assignments.blocks.get(task.id);
     return dueOrPlannedToday(task, today) || (block && toMin(block.end) <= slot.now);
-  });
+  }), ...soon];
   const logged = new Map();
   for (const session of state.sessions) logged.set(session.taskId, (logged.get(session.taskId) || 0) + session.min);
   const remaining = task => Math.max(0, (task.est || 0) - (logged.get(task.id) || 0));
   // When the student chooses a time budget, look for something finishable among
   // tasks with the same urgency. An approaching deadline keeps precedence.
-  const urgency = task => isOverdue(task) ? 0 : task.due === today ? 1 : 2;
+  const urgency = task => isOverdue(task) ? 0 : task.due === today ? 1 : soon.has(task) ? 3 : 2;
   if (choice.budget) tasks.sort((a, b) => {
     const fits = task => remaining(task) > 0 && remaining(task) <= budget;
     return urgency(a) - urgency(b) || Number(fits(b)) - Number(fits(a));
   });
   const task = tasks.find(item => item.id === choice.taskId) || tasks[0];
   const left = task ? remaining(task) : 0;
-  return { task, tasks, fixed, left, logged: task ? logged.get(task.id) || 0 : 0,
+  return { task, tasks, fixed, soon: soon.has(task), left, logged: task ? logged.get(task.id) || 0 : 0,
     minutes: Math.min(budget, left || Infinity), budget: choice.budget || state.settings.focusMin };
 }
 function upNext(slot, session) {
@@ -126,7 +128,7 @@ function upNext(slot, session) {
   }
   // Let the active lesson take priority over a new focus session.
   if (cur?.kind === 'lesson' || tooShort) return '';
-  const { task, tasks, fixed, left, logged, minutes, budget } = session;
+  const { task, tasks, fixed, soon, left, logged, minutes, budget } = session;
   if (!task) {
     if (!state.tasks.length && !state.lessons.length && !state.cards.length && !state.exams.length && !state.events.length && !state.notes.length) return html`
       <div class="upnext stack session-empty">
@@ -157,7 +159,7 @@ function upNext(slot, session) {
         : html`<button class="btn soft" data-act="today-add-task">${icon('plus', 16)}Add a task</button>`}</div>
     </div>`;
   }
-  const why = fixed ? t('Scheduled now') : isOverdue(task) ? t('Overdue') : task.due === todayStr() ? t('Due today') : task.status === 'doing' ? t('In progress') : task.planned === todayStr() ? t('Planned today') : t('On today’s schedule');
+  const why = fixed ? t('Scheduled now') : isOverdue(task) ? t('Overdue') : task.due === todayStr() ? t('Due today') : task.status === 'doing' ? t('In progress') : task.planned === todayStr() ? t('Planned today') : soon ? t('Due {day}', { day: dayIn(task.due) }) : t('On today’s schedule');
   const step = task.steps.find(item => !item.done && item.title);
   // Show a usable session length even when a class starts in a few minutes.
   const cap = Math.min(slot.available, fixed && left ? left : Infinity);
@@ -374,7 +376,7 @@ const DAY_TOOLS = [
   ['agenda', 'Agenda', 'list'], ['tomorrow', 'Tomorrow', 'sun'],
   ['notes', 'Notebook', 'note'], ['queue', 'Study queue', 'queue'],
   ['links', 'Study links', 'link'], ['exams', 'Exams', 'exam'],
-  ['bells', 'My day', 'bell'], ['review', 'Day review', 'moon'],
+  ['bells', 'My day', 'bell'], ['review', 'Day review', 'dusk'],
 ];
 let dayTools = readDayTools();
 function readDayTools() {
@@ -463,6 +465,7 @@ VIEWS.today = {
     const agenda = agendaOn(today);
     const slot = todaySlot(agenda);
     const { tasks, blocks } = todayAssignments(today, agenda, slot.now);
+    const soon = upcomingHomework(today, tasks);
     const session = !Timer.active() && slot.cur?.kind !== 'lesson' && !slot.tooShort ? todaySession(slot, { tasks, blocks }) : null;
     const showFinished = ui.finishedDate === today;
     const expanded = ui.expandedPlateDate === today;
@@ -523,17 +526,24 @@ VIEWS.today = {
           </div>
           ${tasks.length || doneToday.length ? html`<div class="work-meter" role="progressbar" aria-label="Today's tasks completed" aria-valuenow="${doneToday.length}" aria-valuemax="${Math.max(1,tasks.length + doneToday.length)}"><i style="width:${Math.round(100*doneToday.length/Math.max(1, tasks.length+doneToday.length))}%"></i></div>` : ''}
           ${tasks.length ? html`<div class="tasklist" id="plate-tasks">${(expanded ? tasks : tasks.slice(0, 8)).map(x => taskRow(x, { studyStart: blocks.get(x.id)?.start }))}</div>`
+            : soon.tasks.length ? html`<p class="small muted today-clear">${icon('check', 15)}${doneToday.length ? 'All done for today' : 'Nothing due today'}</p>`
             : html`<div class="empty" style="padding:18px 10px"><b>${doneToday.length ? t('All done for today') : t('Nothing due today')}</b><p>${doneToday.length ? t('{n} finished. Enjoy the breathing room.', { n: nt(doneToday.length, 'task', 'tasks') }) : 'Add homework here or choose a work day in Tasks.'}</p></div>`}
-          ${findTimeButton(tasks)}
           ${tasks.length > 8 ? html`<button class="btn sm ghost" data-act="expand-plate" aria-controls="plate-tasks" aria-expanded="${String(expanded)}">${expanded ? t('Show less') : t('Show {n} more', { n: tasks.length - 8 })}</button>` : ''}
+          ${soon.tasks.length ? html`<div class="soon-work">
+            <h3 class="h3">${soon.exact ? 'For' : 'By'} ${dayIn(soon.day)} <span class="work-count">${soon.tasks.length}</span></h3>
+            <div class="tasklist" id="soon-tasks">${soon.tasks.slice(0, 6).map(x => taskRow(x))}</div>
+            ${soon.tasks.length > 6 ? html`<button class="btn sm ghost" data-act="soon-all">Show ${soon.tasks.length - 6} more</button>` : ''}
+          </div>` : ''}
+          ${findTimeButton([...tasks, ...soon.ready])}
           ${doneToday.length ? html`<button class="finished-toggle" data-act="today-finished" aria-expanded="${String(showFinished)}" aria-controls="plate-finished">${icon('tasks', 16)}${doneToday.length} completed today ${icon('down', 14)}</button>
             <div id="plate-finished" ${showFinished ? '' : raw('hidden')}>${showFinished ? doneToday.map(task => taskRow(task)) : ''}</div>` : ''}
-          <form class="quick inline" data-submit="inline-add" data-due="${today}" style="margin-top:12px">${icon('plus', 17)}<input name="q" aria-label="Add a task for today" autocomplete="off" placeholder="${t('Add a task for today…')}"><button class="btn icon sm primary" aria-label="Save task">${icon('arrow', 16)}</button></form>
+          <form class="quick inline" data-submit="inline-add" data-input="quick-parse" data-due="${today}" data-homework="yes" style="margin-top:12px">${icon('plus', 17)}<input name="q" aria-label="Add homework or a task" autocomplete="off" placeholder="${t('Add homework or a task…')}"><button class="btn icon sm primary" aria-label="Save task">${icon('arrow', 16)}</button></form>
+          <div class="parsed" id="inline-parsed" data-keep></div>
         </section>`}
 
-        ${review && !firstRun ? html`<a class="evening-link" href="#/day/review">${icon('moon',22)}
-          <span class="grow"><b>Get ready for tomorrow</b><small>Review unfinished work, notes and packing</small></span>${icon('right',17)}</a>`:''}
-        ${unplanned ? html`<a class="arrange-work" href="#/tasks/unscheduled">${icon('inbox',18)}<span class="grow">${nt(unplanned,'task without a plan','tasks without a plan')}</span>Choose dates ${icon('right',15)}</a>` : ''}
+        ${review && !firstRun ? html`<a class="evening-link" href="#/day/review">${icon('dusk',22)}
+          <span class="grow"><b>Get ready for ${dayIn(nextSchoolDay(today) || addDays(today, 1))}</b><small>Review unfinished work, notes and packing</small></span>${icon('right',17)}</a>`:''}
+        ${unplanned ? html`<a class="arrange-work" href="#/tasks/unscheduled">${icon('inbox',18)}<span class="grow">${nt(unplanned,'task has no study time yet','tasks have no study time yet')}</span>Plan ${icon('right',15)}</a>` : ''}
         ${exams.length ? html`<section class="card pad">
           <div class="card-head"><h2 class="h2">${t('Exams ahead')}</h2><a class="btn sm ghost" href="#/exams">${t('All')}${icon('right', 14)}</a></div>
           <div class="col" style="gap:12px">${exams.map(e => {
@@ -579,7 +589,7 @@ ACT['today-schedule'] = () => {
   schedule.focus({ preventScroll: true });
   schedule.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
 };
-ACT['today-add-task'] = () => openQuickAdd('', { due: todayStr() });
+ACT['today-add-task'] = () => openQuickAdd('', { due: todayStr(), homework: true });
 ACT['today-budget'] = el => setUI(u => {
   u.todaySession = { date: todayStr(), budget: Number(el.dataset.budget) };
 });
@@ -605,12 +615,22 @@ ACT['plan-day'] = () => { go('calendar'); openAutoPlan(); };
 ON.submit['inline-add'] = (form, e) => {
   e.preventDefault();
   const inp = form.querySelector('input'); if (!inp.value.trim()) return;
-  const d = {};
-  if (form.dataset.due) d.due = form.dataset.due;
-  if (form.dataset.subject) d.subjectId = form.dataset.subject;
-  if (form.dataset.project) d.projectId = form.dataset.project;
-  if (form.dataset.exam) d.examId = form.dataset.exam;
-  const p = parseQuick(inp.value); if (!p.title) return;
-  commit(s => { s.tasks.push(newTask({ ...d, title: p.title, due: p.due || d.due || '', est: p.est, priority: p.priority, subjectId: p.subjectId || d.subjectId || '', repeat: p.repeat })); });
+  const fields = quickTaskFields(inp.value, inlineDefaults(form)); if (!fields.title) return;
+  const task = newTask(fields);
+  commit(s => { s.tasks.push(task); });
   inp.value = '';
+  ON.input['quick-parse'](form);
+  // From Today, say where homework went when it belongs to a later class.
+  if (route.view === 'today' && fields.due > todayStr()) toast(t('Added for {day}', { day: dayIn(fields.due) }), {
+    kindOf: 'added', action: 'Make it today', onAction: () => commit(s => { const x = byId(s.tasks, task.id); if (x) setTaskField(x, 'due', todayStr()); }) });
 };
+function inlineDefaults(form) {
+  const { due, subject, project, exam, homework } = form.dataset, d = {};
+  if (due) d.due = due;
+  if (subject) d.subjectId = subject;
+  if (project) d.projectId = project;
+  if (exam) d.examId = exam;
+  d.homework = homework === 'yes' || (!due && !project && !exam);
+  return d;
+}
+ACT['soon-all'] = () => { ui.tasks.filter = 'week'; go('tasks'); };

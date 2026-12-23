@@ -7,7 +7,7 @@ const PREVIEW = new URLSearchParams(location.search).has('preview');
 const SANDBOX = PREVIEW || /[?&]sandbox\b/.test(location.search);
 const STORE_KEY = PREVIEW ? 'studyspace.orbit.preview' : SANDBOX ? 'studyspace.orbit.sandbox' : 'studyspace.orbit.v1';
 const BACKUP_KEY = PREVIEW ? STORE_KEY + '.backups' : SANDBOX ? 'studyspace.orbit.sandbox.backups' : 'studyspace.orbit.backups';
-const APP_VERSION = '7.1';
+const APP_VERSION = '7.2';
 
 const PALETTE = ['#7b6cff', '#3d8bff', '#16b8c9', '#2fbf71', '#9ccc3c', '#f2b92f', '#ff8a3d', '#ff5d5d', '#ff5c9a', '#c264ff', '#8a94ab', '#b08968'];
 const ACCENTS = { cosmos:'#5253db', lagoon:'#0a8c80', violet: '#7b6cff', blue: '#3d8bff', teal: '#14b8a6', green: '#2fbf71', orange: '#ff8a3d', pink: '#ff5c9a' };
@@ -303,6 +303,19 @@ function todayAssignments(today = todayStr(), agenda = agendaOn(today), now = no
   const blocks = plateBlocks(agenda, now);
   const tasks = plateTasks(today, blocks).sort((a, b) => taskScore(b) - taskScore(a));
   return { tasks, blocks };
+}
+/* Homework for the next school day belongs on Today from the moment it is written down:
+   the evening before is when it gets done. Over a weekend that day is Monday, and before
+   a longer break only tomorrow counts. Work the student already moved to a later day
+   appears again when it is due tomorrow. */
+function upcomingHomework(today = todayStr(), listed = []) {
+  const tomorrow = addDays(today, 1), next = nextSchoolDay(today);
+  const day = next && diffDays(next, today) <= 3 ? next : tomorrow;
+  const shown = new Set(listed.map(x => x.id)), bookings = nextTaskBookings(today);
+  const later = x => x.planned > today || bookings.get(x.id)?.date > today;
+  const tasks = openTasks().filter(x => x.due > today && x.due <= day && !shown.has(x.id) && (x.due === tomorrow || !later(x)))
+    .sort((a, b) => a.due.localeCompare(b.due) || taskScore(b) - taskScore(a));
+  return { day, tasks, ready: tasks.filter(x => !later(x)), exact: tasks.every(x => x.due === day) };
 }
 
 /* ───────────── task rules ───────────── */

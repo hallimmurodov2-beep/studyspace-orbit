@@ -61,6 +61,11 @@
 .session-switch:hover { background: #ffffff12; }
 .session-switch select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
 .session-switch:focus-within { outline: 2px solid white; outline-offset: 1px; }
+/* homework for the next school day, under today's tasks */
+.soon-work { margin-top: 12px; padding-top: 16px; border-top: 1px solid var(--line); }
+.soon-work .h3 { display: flex; align-items: center; gap: 7px; margin-bottom: 2px; }
+.today-clear { display: flex; align-items: center; gap: 7px; padding: 6px 2px 2px; }
+.today-clear .ic { color: var(--ok); }
 .finished-toggle { display: flex; align-items: center; gap: 7px; width: 100%; text-align: left; font-size: 13px; color: var(--text-2); font-weight: 575; padding: 10px; border-radius: 10px; }
 .finished-toggle:hover { background: var(--surface-2); }
 .finished-toggle .ic:first-child { color: var(--ok); }

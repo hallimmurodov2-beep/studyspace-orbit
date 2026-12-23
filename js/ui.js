@@ -8,6 +8,8 @@ function toast(msg, opts = {}) {
   const kill = () => { el.classList.add('out'); setTimeout(() => el.remove(), 220); };
   if (opts.action) el.querySelector('button').onclick = () => { opts.onAction && opts.onAction(); kill(); };
   const box = $('#toasts');
+  // Messages of one kind replace each other, so writing down five homeworks shows one at a time.
+  if (opts.kindOf) { el.dataset.kindOf = opts.kindOf; box.querySelectorAll(`[data-kind-of="${opts.kindOf}"]`).forEach(x => x.remove()); }
   while (box.children.length > 2) box.firstChild.remove();
   box.appendChild(el);
   setTimeout(kill, opts.ms || (opts.action ? 6000 : 3200));
@@ -212,7 +214,7 @@ function dueChip(task, labelDue = false) {
   const d = diffDays(task.due, todayStr());
   const done = task.status === 'done';
   const cls = done ? '' : d < 0 ? 'danger' : d === 0 ? 'warn' : d === 1 ? 'accent' : '';
-  return html`<span class="chip ${cls}">${icon('calendar', 12)}${labelDue ? t('Due {day}', { day: relDay(task.due) }) : relDay(task.due)}</span>`;
+  return html`<span class="chip ${cls}">${icon('calendar', 12)}${labelDue ? t('Due {day}', { day: dayIn(task.due) }) : relDay(task.due)}</span>`;
 }
 
 function confetti() {

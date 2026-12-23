@@ -93,29 +93,30 @@ function demoState(profile = {}, settings = {}) {
     milestones: [['Research filter materials', true], ['Build prototype', false], ['Poster', false]].map(([title, done]) => ({ id: uid(), title, done })) };
   s.projects = [pHist, pSci];
 
-  /* tasks */
+  /* tasks — homework is due on a day that has the lesson, like a real diary */
+  const onLesson = (sub, from, step = 1) => { let d = from; while (!(TT[dow(addDays(today, d))] || []).includes(sub)) d += step; return d; };
   const T = (title, sub, due, pr, est, extra = {}) => newTask({ title, subjectId: sid(sub), due: due === null ? '' : addDays(today, due), priority: pr, est, createdAt: now - (3 + Math.floor(rnd() * 6)) * DAY, ...extra });
-  const quad = T('Practice quadratic equations', 'alg', 0, 3, 40, { status: 'doing', steps: [['Review one worked example', true], ['Solve exercises 1–8', false], ['Check and correct mistakes', false]].map(([title, done]) => ({ id: uid(), title, done })) });
-  const motion = T('Motion worksheet №4', 'phy', 1, 2, 30);
-  const lab = T('Lab report: reaction rates', 'che', 3, 3, 60);
-  const vocab = T('Learn 15 new vocabulary words', 'eng', 2, 1, 20, { repeat: 'weekly' });
+  const quad = T('Practice quadratic equations', 'alg', onLesson('alg', 0), 3, 40, { status: 'doing', planned: today, steps: [['Review one worked example', true], ['Solve exercises 1–8', false], ['Check and correct mistakes', false]].map(([title, done]) => ({ id: uid(), title, done })) });
+  const motion = T('Motion worksheet №4', 'phy', onLesson('phy', 1), 2, 30);
+  const lab = T('Lab report: reaction rates', 'che', onLesson('che', 3), 3, 60);
+  const vocab = T('Learn 15 new vocabulary words', 'eng', onLesson('eng', 2), 1, 20, { repeat: 'weekly' });
   s.tasks = [
     quad,
-    T('Read and annotate the short story, ch. 3', 'eng', 0, 2, 25),
+    T('Read and annotate the short story, ch. 3', 'eng', onLesson('eng', 0), 2, 25, { planned: today }),
     motion, vocab, lab,
-    T('Geometry proofs, set B', 'geo', -1, 2, 30),
-    T('Review cell structure', 'bio', 3, 1, 25),
-    T('Find five sources', 'his', 2, 2, 45, { projectId: 'p_hist' }),
-    T('Write the essay outline', 'his', 5, 2, 40, { projectId: 'p_hist' }),
-    T('Test charcoal vs sand filter', 'che', 8, 1, 50, { projectId: 'p_sci' }),
-    T('Python: loops exercises', 'inf', 6, 1, 40),
-    T('Memorise the poem for recitation', 'taj', 4, 2, 20),
+    T('Geometry proofs, set B', 'geo', onLesson('geo', -1, -1), 2, 30),
+    T('Review cell structure', 'bio', onLesson('bio', 1), 1, 25),
+    T('Find five sources', 'his', onLesson('his', 2), 2, 45, { projectId: 'p_hist' }),
+    T('Write the essay outline', 'his', onLesson('his', 5), 2, 40, { projectId: 'p_hist' }),
+    T('Test charcoal vs sand filter', 'che', onLesson('che', 8), 1, 50, { projectId: 'p_sci' }),
+    T('Python: loops exercises', 'inf', onLesson('inf', 1), 1, 40),
+    T('Memorise the poem for recitation', 'taj', onLesson('taj', 1), 2, 20),
     T('Dictation corrections', 'rus', null, 0, 15),
   ];
   const doneTitles = [['Organise geometry notes', 'geo'], ['Chemistry: balance equations', 'che'], ['Read chapter 2', 'eng'], ['History timeline', 'his'], ['Algebra homework №12', 'alg'], ['Biology diagram: the cell', 'bio'], ['Physics: units quiz prep', 'phy'], ['Informatics: flowcharts', 'inf'], ['Russian essay draft', 'rus'], ['Tajik grammar exercises', 'taj']];
   const doneTasks = doneTitles.map(([title, sub], i) => {
     const dAgo = Math.floor(i * 1.4);
-    return newTask({ title, subjectId: sid(sub), status: 'done', due: addDays(today, -dAgo + (rnd() < 0.8 ? 0 : -1)), est: pick([20, 30, 40, 45]), priority: pick([0, 1, 2]), createdAt: now - (dAgo + 4) * DAY, doneAt: startOfDay(now - dAgo * DAY) + (i === 0 ? Math.max(1, nowMin() - 30) : 17 * 60 + Math.floor(rnd() * 180)) * MIN });
+    return newTask({ title, subjectId: sid(sub), status: 'done', due: addDays(today, rnd() < 0.8 ? onLesson(sub, -dAgo) : onLesson(sub, -dAgo - 1, -1)), est: pick([20, 30, 40, 45]), priority: pick([0, 1, 2]), createdAt: now - (dAgo + 4) * DAY, doneAt: startOfDay(now - dAgo * DAY) + (i === 0 ? Math.max(1, nowMin() - 30) : 17 * 60 + Math.floor(rnd() * 180)) * MIN });
   }).filter(x => x.doneAt < now);
   s.tasks.push(...doneTasks);
 

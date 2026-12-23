@@ -524,7 +524,8 @@ function newItems() {
 }
 
 /* ── quick add (natural language) ── */
-function quickTaskFields(text, defaults = {}, edits = {}, smart = true) {
+function quickTaskFields(text, options = {}, edits = {}, smart = true) {
+  const { homework, ...defaults } = options;
   const p = smart ? parseQuick(text) : { title: text.trim(), repeat: 'none' };
   const subjectId = edits.subjectId ?? (p.subjectId || defaults.subjectId || '');
   // “Next class” can refer to a subject picked in the form as well as one in the title.
@@ -532,7 +533,8 @@ function quickTaskFields(text, defaults = {}, edits = {}, smart = true) {
   if (smart && subjectId !== p.subjectId && next.test(text)) {
     p.due = parseQuick(text.replace(next, ' ')).due || nextLessonDate(subjectId);
   }
-  const due = edits.due === 'lesson' ? nextLessonDate(subjectId) : edits.due ?? (p.due || defaults.due || '');
+  const due = edits.due === 'lesson' ? nextLessonDate(subjectId)
+    : edits.due ?? (p.due || (smart && homeworkDue(p, subjectId, options)) || defaults.due || '');
   return {
     ...defaults, title: p.title, subjectId, due, repeat: p.repeat,
     priority: edits.priority ?? (p.priority || defaults.priority || 0),
@@ -542,6 +544,7 @@ function quickTaskFields(text, defaults = {}, edits = {}, smart = true) {
 function openQuickAdd(prefill = '', defaults = {}) {
   const today = todayStr(), tomorrow = addDays(today, 1);
   let edits = {}, carried = {}, added = 0;
+  defaults = { homework: !defaults.due && !defaults.projectId && !defaults.examId, ...defaults };
   const fields = f => quickTaskFields(f.q.value, { ...defaults, ...carried }, edits, f.smart.checked);
   openModal({
     title: t('New task'), cls: 'capture',
@@ -573,6 +576,7 @@ function openQuickAdd(prefill = '', defaults = {}) {
       const f = $('form', scrim), days = $$('[data-capture-day]', f), reset = $('[data-reset-fields]', f);
       const update = () => {
         const p = fields(f), next = nextLessonDate(p.subjectId);
+        const viaClass = !!next && (edits.due === 'lesson' || (!('due' in edits) && f.smart.checked && !!homeworkDue(parseQuick(f.q.value), p.subjectId, { ...defaults, ...carried })));
         for (const key of ['subjectId', 'due', 'est', 'priority']) {
           if (!(key in edits) || edits[key] === 'lesson') f[key].value = key === 'est' && !p.est ? '' : p[key];
         }
@@ -582,14 +586,14 @@ function openQuickAdd(prefill = '', defaults = {}) {
             day.hidden = !next;
             day.title = next ? fmtDate(next, 'long') : '';
           }
-          day.setAttribute('aria-pressed', String(value === (edits.due === 'lesson' && next ? 'lesson' : p.due)));
+          day.setAttribute('aria-pressed', String(value === (viaClass ? 'lesson' : p.due)));
         }
         $('.modal-foot [data-close]', f).textContent = added && !f.q.value.trim() ? 'Done' : 'Cancel';
         reset.hidden = !Object.keys(edits).length && !Object.keys(carried).length;
         const title = $('[data-preview-title]', f), chips = $('#qa-parsed', f);
         title.textContent = p.title || (f.q.value.trim() ? 'Add a title for your task' : added ? nt(added, 'task added', 'tasks added') : 'Task preview');
         title.classList.toggle('muted', !p.title);
-        chips.innerHTML = html`${parsedChips(p)}`;
+        chips.innerHTML = html`${parsedChips(p, viaClass)}`;
         if (!f.q.value && f.smart.checked && !chips.childElementCount) {
           chips.textContent = 'Type “next school day” or “30m”, or paste a list of assignments.';
         }
@@ -640,13 +644,15 @@ function openQuickAdd(prefill = '', defaults = {}) {
     saveQuickTask(task, !again);
     if (again) {
       added++;
-      carried = { subjectId: task.subjectId, due: task.due };
+      // A date the student chose stays for the next task; a date that came from the class follows the subject.
+      const chosen = 'due' in edits ? edits.due !== 'lesson' : f.smart.checked && !!parseQuick(f.q.value).due;
+      carried = { subjectId: task.subjectId, due: task.due, homework: (carried.homework ?? defaults.homework) && !chosen };
     }
     return true;
   }
 }
 function addQuickTask(text, defaults) {
-  return saveQuickTask(quickTaskFields(text, defaults));
+  return saveQuickTask(quickTaskFields(text, { homework: true, ...defaults }));
 }
 function saveQuickTask(fields, notify = true) {
   if (!fields.title) return null;
@@ -699,7 +705,7 @@ function recentResults() {
       hint: [type, subjName(record.subjectId), extra].filter(Boolean).join(' · '),
     });
     if (kind === 'tasks') return result(isOpen(record) ? 'tasks' : 'check', isOpen(record) ? 'Task' : 'Completed',
-      () => setUI(u => { u.taskOpen = id; }), record.due && 'Due ' + relDay(record.due));
+      () => setUI(u => { u.taskOpen = id; }), record.due && 'Due ' + dayIn(record.due));
     if (kind === 'exams') return result('exam', 'Exam', () => showExam(id), relDay(record.date));
     if (kind === 'subjects') return result('book', 'Subject');
     if (kind === 'cards') return result('cards', 'Deck');
@@ -723,7 +729,7 @@ function paletteIndex(includeRecords) {
     ['timer', 'Start a focus session', () => Timer.requestFocus()],
     ['sparkles', 'Auto-plan my week', () => { go('calendar'); openAutoPlan(); }],
     ['bell','School day',()=>go('day/bells')],
-    ['moon','Day review',()=>go('day/review')],
+    ['dusk','Day review',()=>go('day/review')],
     ['queue','Study queue',()=>openQueue()],
     ['school','Build a school day',()=>buildSchoolDay()],
     ['list', 'Agenda · next 7 days', () => go('calendar/agenda/' + todayStr())],
@@ -855,7 +861,7 @@ function openPalette() {
         more.hidden = matches.length <= limit;
         $('[data-result-count]',scrim).textContent = nt(matches.length,'result','results');
         if (q && scope === 'All') {
-          const parsed = parseQuick(q);
+          const parsed = quickTaskFields(q, { homework: true });
           if (parsed.title) items.push({ group:'Create', ic:'plus', label:'Add task “' + parsed.title + '”', run:() => addQuickTask(q),
             hint:[parsed.due && relDay(parsed.due), parsed.est && fmtDur(parsed.est),subjName(parsed.subjectId)].filter(Boolean).join(' · ') });
         }
@@ -959,7 +965,7 @@ function checkReminder() {
   const r = reminderDue(); if (!r) return;
   commit(s => { s.meta.lastRemind = todayStr(); }, { noUndo: true });
   if (!r.open.length) return;                                                   // all done: no need to say anything
-  const title = t('{n} for {d}', { n: nt(r.open.length, 'homework left', 'homework left'), d: relDay(r.day).toLowerCase() });
+  const title = t('{n} for {d}', { n: nt(r.open.length, 'homework left', 'homework left'), d: dayIn(r.day) });
   const body = r.open.slice(0, 4).map(x => (subjName(x.subjectId) ? subjName(x.subjectId) + ': ' : '') + x.title).join('\n');
   if (document.hidden && 'Notification' in window && Notification.permission === 'granted') {
     try { const n = new Notification(title, { body, icon: 'icons/icon-192.png', tag: 'studyspace-evening' }); n.onclick = () => { window.focus(); go('today'); n.close(); }; } catch (e) { /* not allowed here */ }

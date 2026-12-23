@@ -398,7 +398,7 @@ function taskEditSummary(tasks) {
   return html`<div class="selected-tasks">
     ${tasks.slice(0, 3).map(task => html`<div>
       <i class="dot" style="--c:${subjColor(task.subjectId)}"></i><span class="trunc">${task.title}</span>
-      ${task.due ? html`<small class="${isOverdue(task) ? 'late' : ''}">Due ${relDay(task.due)}</small>` : ''}
+      ${task.due ? html`<small class="${isOverdue(task) ? 'late' : ''}">Due ${dayIn(task.due)}</small>` : ''}
     </div>`)}
     ${tasks.length > 3 ? html`<small>+ ${tasks.length - 3} more</small>` : ''}
   </div>`;
@@ -780,7 +780,11 @@ ACT['schedule-task'] = el => { const task = byId(state.tasks, el.dataset.id); if
 ON.input['quick-parse'] = form => {
   const box = $('#inline-parsed'); if (!box) return;
   const v = form.querySelector('input').value;
-  box.innerHTML = v.trim() ? parsedChips(parseQuick(v)).map(String).join('') : '';
+  if (!v.trim()) { box.innerHTML = ''; return; }
+  // Show what will be saved, and name a date the student did not type.
+  const options = inlineDefaults(form), typed = parseQuick(v), p = quickTaskFields(v, options);
+  box.innerHTML = parsedChips({ ...typed, subjectId: p.subjectId, due: typed.due || (p.subjectId && p.due) || '' },
+    !typed.due && !!homeworkDue(typed, p.subjectId, options)).map(String).join('');
 };
 document.addEventListener('submit', e => { if (e.target.matches && e.target.matches('form.quick')) { const box = $('#inline-parsed'); if (box) setTimeout(() => { box.innerHTML = ''; }, 0); } });
 
@@ -792,7 +796,7 @@ function assignmentList(text, scope = {}) {
     const source = line.replace(/^(?:[-*•]|\d+[.)])\s+/, '').replace(/^\[ \]\s*/, '');
     const task = parseQuick(source);
     task.subjectId ||= scope.subject || '';
-    task.due ||= scope.due || '';
+    task.due ||= scope.due || homeworkDue(task, task.subjectId, { homework: !scope.project && !scope.exam });
     task.est ||= Number(scope.est) || 0;
     task.priority ||= Number(scope.priority) || 0;
     task.examId = scope.exam || '';

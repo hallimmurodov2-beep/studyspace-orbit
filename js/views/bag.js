@@ -176,7 +176,7 @@ function packingPanel(day, data) {
   return html`<div class="col bag-main">
     <section class="pack-hero">
       <div><div class="bag-day-label">${label}</div>
-        <h2>${done === list.length && done ? 'All packed!' : 'Pack for ' + (Math.abs(diffDays(day,todayStr())) < 2 ? relDay(day).toLowerCase() : relDay(day))}</h2>
+        <h2>${done === list.length && done ? 'All packed!' : 'Pack for ' + dayIn(day)}</h2>
         <div class="pack-meter" aria-live="polite">${list.length ? html`<progress value="${done}" max="${list.length}" aria-label="Packed items"></progress> ${done} of ${list.length} packed` : 'Add what you need to take with you.'}</div>
       </div>
     </section>

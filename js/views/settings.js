@@ -473,7 +473,7 @@ ACT.import = () => pickFile(text => importAny(text));
 ACT['import-legacy'] = () => { const l = findLegacyLocal(); if (l) importLegacy(l); };
 ACT['restore-backup'] = el => {
   const b = listBackups().find(x => x.day === el.dataset.day); if (!b) return;
-  try { replaceState(JSON.parse(b.data)); toastUndo(t('Restored the snapshot from {d}', { d: relDay(b.day).toLowerCase() })); } catch (e) { toast(t('That snapshot could not be read.'), { kind: 'danger' }); }
+  try { replaceState(JSON.parse(b.data)); toastUndo(t('Restored the snapshot from {d}', { d: dayIn(b.day) })); } catch (e) { toast(t('That snapshot could not be read.'), { kind: 'danger' }); }
 };
 ACT.erase = () => confirmModal(t('Erase everything?'), t('All tasks, grades, cards and history in this browser will be deleted. Export a backup first if you might want them back.'), t('Erase all data'), () => {
   forgetEdu();
